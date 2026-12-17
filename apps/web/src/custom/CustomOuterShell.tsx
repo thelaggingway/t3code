@@ -110,6 +110,17 @@ export function CustomOuterShell() {
   const { environments, allThreads } = useCustomThreadsData();
   useWorkspaceSync();
 
+  // Glasshouse polish is gated on html[data-custom-polish]; Stock mode drops back to native chrome.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (sidebarMode === "stock") {
+      root.removeAttribute("data-custom-polish");
+    } else {
+      root.setAttribute("data-custom-polish", "true");
+    }
+    return () => root.removeAttribute("data-custom-polish");
+  }, [sidebarMode]);
+
   const routeRef = useMemo(() => parseRouteThreadRef(location.pathname), [location.pathname]);
 
   const workingCount = allThreads.filter((t) => t.status === "working").length;
@@ -252,7 +263,7 @@ export function CustomOuterShell() {
     }
   }, [zenMode, sidebarOpen, setSidebarOpen, routeRef]);
 
-  // Global keyboard shortcuts: Alt+H (Home), Alt+F (Feed), Alt+C (Canvas), Alt+G (Attach Group), Alt+Z (Zen), Alt+1..9 (Groups), Alt+0 (Reset)
+  // Global Alt+ shortcuts: H Home, F Feed, C Canvas, S Swarm, K Council, A Amp, Y Capy, G Group, Z Zen, M picker (in CustomComposerModelPicker), 1–9 groups, 0 reset.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
