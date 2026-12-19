@@ -2,7 +2,7 @@
 >
 > - Fork UI lives in [`apps/web/src/custom/`](apps/web/src/custom/). The only upstream web file this overlay mounts through is [`apps/web/src/components/AppSidebarLayout.tsx`](apps/web/src/components/AppSidebarLayout.tsx).
 > - User/agent docs for the overlay: [`CUSTOM_FRONTEND.md`](./CUSTOM_FRONTEND.md). Release history: [`CUSTOM_FRONTEND_CHANGELOG.md`](./CUSTOM_FRONTEND_CHANGELOG.md). Nightly tarball: [`custom-frontend-latest`](https://github.com/thelaggingway/t3code/releases/tag/custom-frontend-latest).
-> - **Do not** change `apps/server`, `apps/desktop`, `apps/mobile`, `apps/mobile-nitro`, or `packages/*` for this overlay. Switch the sidebar to **Stock** (or **View → Restore Bundled Frontend**) to get vanilla T3 Code.
+> - **Do not** change `apps/server`, `apps/desktop`, `apps/mobile`, `apps/mobile-nitro`, or `packages/*` for this overlay. Use **View → Restore Bundled Frontend** to test without the overlay. **Stock** sidebar mode still loads the custom build.
 > - When you add or change a user-visible custom surface, shortcut, or install step, update `CUSTOM_FRONTEND.md` and add a dated entry to `CUSTOM_FRONTEND_CHANGELOG.md` in the same change. Leave `docs/user/` and `docs/internals/` as upstream T3 Code docs unless a rebase made them factually wrong.
 >
 > The rest of this file is upstream T3 Code agent guidance and still applies to the web UI you are overlaying.

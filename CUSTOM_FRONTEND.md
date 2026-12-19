@@ -2,11 +2,11 @@
 
 This is a **personal frontend overlay** for T3 Code Desktop (`thelaggingway/t3code`, branch `custom-frontend`). It sits on top of stock [`pingdotgg/t3code`](https://github.com/pingdotgg/t3code). Nothing underneath changes: same desktop binary, same server, same mobile apps, same contracts, same providers.
 
-You load this UI with **View → Use Custom Frontend…**. You leave it with **View → Restore Bundled Frontend** or the sidebar **Stock** mode. Official T3 user docs in `docs/user/` describe stock T3 Code; they are not rewritten for this overlay.
+Load this UI with **View → Use Custom Frontend…**. This guide describes the branch. The downloadable build can lag behind it. Check the release `VERSION` against your desktop version before installing. Only load a build you trust: it runs with desktop permissions.
 
 - **Frontend-only guarantee**: No fork changes to `apps/desktop`, `apps/server`, `apps/mobile`, `apps/mobile-nitro`, or `packages/*`. Overlay code is `apps/web/src/custom/` plus a thin mount in `apps/web/src/components/AppSidebarLayout.tsx`. Release automation is `.github/workflows/custom-frontend.yml`. Overlay docs are this file, [`CUSTOM_FRONTEND_CHANGELOG.md`](./CUSTOM_FRONTEND_CHANGELOG.md), the README callout, the `AGENTS.md` fork note, and screenshots in [`docs/custom-frontend/`](./docs/custom-frontend/).
-- **Auto-rebased nightly**: GitHub Actions rebases `custom-frontend` onto the latest upstream `v*-nightly.*` tag every 6 hours, typechecks `apps/web`, builds a static dist (`T3CODE_WEB_SOURCEMAP=0`), and publishes the tarball to [`custom-frontend-latest`](https://github.com/thelaggingway/t3code/releases/tag/custom-frontend-latest).
-- **1-click rollback**: **View → Restore Bundled Frontend**, or switch the sidebar to **Stock**. Previous tarball stays at `~/.local/share/t3code-custom-frontend.prev` after an update.
+- **Nightly checks**: GitHub Actions checks for a new upstream `v*-nightly.*` tag every six hours. It skips scheduled builds when the branch already includes the tag. After a successful rebase, typecheck and build, it publishes to [`custom-frontend-latest`](https://github.com/thelaggingway/t3code/releases/tag/custom-frontend-latest). Documentation-only pushes do not trigger a release.
+- **Rollback**: **View → Restore Bundled Frontend** unloads the overlay. **Stock** restores the native sidebar and chat while the custom build stays loaded. The installer below keeps the previous build in `~/.local/share/t3code-custom-frontend.prev`.
 
 See [`CUSTOM_FRONTEND_CHANGELOG.md`](./CUSTOM_FRONTEND_CHANGELOG.md) for the dated UI history.
 
@@ -102,13 +102,14 @@ Capy OpenAPI v1 control plane: Threads (Folders, Needs You, versions, attachment
 - **Multi-Provider Agent Swarm View (`Alt+S`)**: Antigravity-inspired cross-provider, cross-machine Swarm Command Center (`CustomSwarmView.tsx`, `SwarmLaunchModal.tsx`, `swarmEngine.ts`) backed by T3's native `delegate_task` (`mode: "async"`, `completionWake: "always"`, `isolation: "worktree" | "shared"`, plus remote linked-machine delegation across connected peers) — starts every swarm in **Planning** mode (conversational architecture brainstorming + read-only research workers across enabled lanes) before flipping to **Executing** (`Approve & Execute`) and pinned **`@verifier`** sign-off; live zero-hardcoding **Machine × Provider × Model × Effort** worker lanes, customizable per-swarm concurrency cap (`4 / 6 / 8`, `1–8`) and cross-swarm shared per-lane caps (default `2`, with optional per-lane `Separate acct` scope and `Read-Only` safety tags), quota-aware auto-scale/auto-skip (`SubscriptionQuotas`), offline peer failover, multi-swarm **Top Switcher Strip + `All Swarms` Overview Grid + `Fleet Pool` Popover**, 4-tab Companion Deck (**Pool & Slots**, **Workers**, **Board**, **Graph**), Mobile `Orchestrator | Deck` toggle, collapsible Sidebar **Swarms** section, and `:3774` Desktop ↔ Mobile sync.
 - **Amp Threads Viewer (`Alt+A`)**: Full interactive Amp External API v2 viewer (`CustomAmpView.tsx`, `ampApi.ts`, `ampApi.test.ts`) directly inside T3 Code — connects with a device-local Personal Access Token (or M2M token, never synced to `:3774`) via the `:3774/api/amp-proxy/*` CORS pass-through (with direct fallback & custom workspace domain support); lists and paginates threads with **collapsed-by-default parent → child nesting** (`▸`/`▾` + lazy sub-thread loading + `Roots only` orphan toggle), **true recency sorting** (`Most recent`, `Last user msg`, `Updated`, `Created`, `Most msgs`, `Title A–Z`), **Canvas-style multi-select filters** (Status, Repos, Hosts / Cloud Orbs, Labels, T3 Groups, `Last`/`Older than` activity window + `hrs…`, ACP scope) + **Saved Lenses**, **live T3 ACP cross-linking** (`T3 · <Group/Project>` badges & 1-click `Open in T3 ↗`), **progressive unlimited message streaming** (instant Page 1 paint, per-thread memory cache, 1-request tail polling, 60fps tail-windowed rendering, `Chat only` / `Thinking` / `Tools` / `JSON` toggles, Markdown export), resumable attachment uploads, **+ New Orb** launch modal, and follow-up / mid-turn **`Steer`** replies.
 - **Capy Native UI (`Alt+Y`) & Native ACP Pairing**: Full Capy-native OpenAPI v1 surface (`CustomCapyView.tsx`, `CapySecondaryTabs.tsx`, `capyApi.ts`, `capyApi.test.ts`) backed by `:3774/api/capy-proxy/*` (SSE streaming pass-through + Private Network Access CORS) and origin-locked loopback/Tailnet `/api/capy-acp-key` + `/api/capy-acp-sessions` sync for the native `capy-acp` T3 Code provider (live 65+ models with billing routes, projects, captains, Cloud Machine sizes `small`–`bigguy`, and registered Docks in Fleet Canvas, Composer, Groups, Council & Swarm) — includes 7 tabs (**Threads** with Capy 3×3 animated dot-grid statuses, All/Needs-You/Unread/T3-ACP views, live Folders & Pinned folder membership, quick Captains jump bar, direct SSE reconciliation without refetch storms, above-composer Needs-You & Queued/Steered strips, Message Edit + Version history, Attachments drawer & downloads, 3-level live SSE Subagents, Attach/Detach Project, Subscribe/Join/Unread/TakeOver/Rename/Archive, Capy-native composer shortcuts `Enter`/`⌘↵`/`⌥↵`, and 1:1 `Open in T3 ↗` ACP linking; **Captains** with direct Captain Chat, live working-crew bar, crew management & Markdown Digest; **Docks & Projects** with 1-click launch + write-only Env Vars CRUD; **Issues** with Labels CRUD, Relations, Timeline & Comments; **Reviews** with PR/Round inspector, Rules/Ignore-Paths CRUD & per-repo Settings; **Automations** with Create/Delete/Restore/Batches/Webhook Rotate/Runs; and **Usage** with Balance KPIs, daily spend bar chart & per-model breakdown).
-- **Unified Bottom-Bar Custom Views Menu (`CustomOuterShell.tsx`)**: Consolidates **Home**, **Agent Feed**, **Fleet Canvas**, **Agent Swarm**, **Advisory Council**, **Amp Threads**, **Capy**, and **Zen Mode** into a single responsive **`Custom Views ▴`** pop-up menu (compact `Views ▴` on narrow mobile screens, active view pill + live Swarm/Council badge when active) beside the separate **`Group`** (`Alt+G`) composer context button, preserving all `Alt+…` keyboard shortcuts and keeping the bottom bar uncluttered as new views are added.
+- **Hoplite Dashboard (`Alt+O`) & Native `hoplite acp` Pairing**: Full Hoplite web-dashboard surface (`CustomHopliteView.tsx`, `HopliteSecondaryTabs.tsx`, `hopliteApi.ts`, `hopliteApi.test.ts`) backed by `:3774/api/hoplite-proxy/*` (REST + dual-stream SSE), `:3774/api/hoplite-acp-proxy` (Streamable HTTP ACP extensions), and origin-locked `/api/hoplite-terminal-ws/:threadId` TLS relay — supports server-side member CLI key (`hoplite login`) auth, device-local Personal key (`hop_...`), or Hybrid mode, authoritative 1:1 T3 ACP cross-linking (`T3 · <Group>` + `Open in T3 ↗`), 5 main tabs (**Threads** with live SSE drafts, un-truncated `_hoplite/tool/detail`, inline approvals & structured questions, `Steer` / shared `Queue` / `Stop` / `Retry` / `Compact`, presigned attachments, and a 6-panel right inspector for **Diff**, **PR & Auto-Fix Loop**, **Managed Preview**, **Checkpoints & Recovery**, **Interactive Ghostty Sandbox Terminal + `_hoplite/sandbox/exec`**, and **Thread Usage & Spend Limit**; **Swarms**; **Automations**; **Projects & Config**; and **Usage & Billing**).
+- **Unified Bottom-Bar Custom Views Menu (`CustomOuterShell.tsx`)**: Consolidates **Home**, **Agent Feed**, **Fleet Canvas**, **Agent Swarm**, **Advisory Council**, **Amp Threads**, **Capy**, **Hoplite**, and **Zen Mode** into a single responsive **`Custom Views ▴`** pop-up menu (compact `Views ▴` on narrow mobile screens, active view pill + live Swarm/Council badge when active) beside the separate **`Group`** (`Alt+G`) composer context button, preserving all `Alt+…` keyboard shortcuts and keeping the bottom bar uncluttered as new views are added.
 - **Group → Space Overview**: Click any Group's grid icon (or Home Space tile) for a dedicated canvas with editable scratchpad, subgroup tabs, group-scoped **Needs you** cards, parent/child thread tree, **`Council`**, **`+ New in Group`**, **`+ New w/ Context`**, and **`Copy Ref`**.
 - **Attach Group Context (`Alt+G`)**: From any thread or draft composer, inject a Group's active threads (and optional scratchpad note) as native `<t3_context kind="thread">` chips in one click.
 - **Deliberate Tab Bar (`CustomTabBar`)**: Regular sidebar clicks navigate normally without cluttering the bar. Open tabs deliberately via **`+ Pin tab`**, `Ctrl+Click` / middle-click on a thread, hover tab icon, or right-click **Open in Tab**.
 - **True Zen Mode (`Alt+Z`)**: Hides left sidebar, right panel, right details card, bottom terminal, top tab bar, and bottom status bar — leaving only the chat window + a floating **Exit Zen** pill, and restoring your exact pre-Zen panel layout on exit.
 - **Global Subscription Quotas & Per-Thread Token Telemetry**: Bottom status bar shows always-visible per-provider subscription quota pills (tightest window, micro-bar, severity highlights, bottleneck-first sorting, stale-aware background auto-refresh, and a portaled compact Quotas pop-up) right beside the compact context window + thread/turn breakdown popover.
-- **Glasshouse polish (`glasshouse.css`)**: When the sidebar is not in **Stock** mode, `html[data-custom-polish="true"]` applies quieter scrollbars, hairline chat/sidebar chrome, and antialiased type. Stock mode removes the attribute so native T3 chrome returns unchanged.
+- **Glasshouse polish (`glasshouse.css`)**: Custom sidebar modes set `html[data-custom-polish="true"]` for quieter scrollbars, hairline borders and antialiased type. Stock mode sets the value to `false`, disabling these styles.
 
 ### Keyboard Shortcuts
 
@@ -121,6 +122,7 @@ Capy OpenAPI v1 control plane: Threads (Folders, Needs You, versions, attachment
 | `Alt+S`           | Toggle Agent Swarm surface (`Alt+Shift+[` / `]` to cycle active swarms)                                                                                                                                                                                                                 |
 | `Alt+A`           | Toggle Amp Threads Viewer (External API v2)                                                                                                                                                                                                                                             |
 | `Alt+Y`           | Toggle Capy Control Plane (API v1: Threads, Docks, Captains, Issues, Reviews, Automations)                                                                                                                                                                                              |
+| `Alt+O`           | Toggle Hoplite Dashboard (threads, sandbox terminal, swarms, automations, projects and usage)                                                                                                                                                                                           |
 | `Alt+M`           | Toggle Unified Redesigned Model Picker (also re-enables after clicking `Stock`)                                                                                                                                                                                                         |
 | `Alt+G`           | Open Attach Group Context picker (works inside composer & Canvas Quick View)                                                                                                                                                                                                            |
 | `Alt+Z`           | Toggle True Zen Mode                                                                                                                                                                                                                                                                    |
@@ -137,19 +139,22 @@ Capy OpenAPI v1 control plane: Threads (Folders, Needs You, versions, attachment
 
 This overlay does **not** ship a proxy. A separate local process on port **3774** (typically a Tailscale Serve / PWA reverse proxy on the same machine as T3 Desktop) can expose:
 
-| Path                     | Used by               | Purpose                                                                                                                                               |
-| ------------------------ | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/api/custom-workspace`  | `useWorkspaceSync.ts` | Two-way sync of groups, labels, notes, parent overrides, lenses, Council/Swarm rooms & presets, and favorite presets between Desktop and a phone PWA. |
-| `/api/amp-proxy/*`       | `ampApi.ts`           | CORS pass-through to Amp External API v2 (`ampcode.com` or a custom Amp domain).                                                                      |
-| `/api/capy-proxy/*`      | `capyApi.ts`          | CORS + SSE pass-through to `https://api.capy.ai/api/v1`.                                                                                              |
-| `/api/capy-acp-key`      | `capyApi.ts`          | Origin-locked loopback/Tailnet write of `~/.config/capy/api-key` (mode `0600`) for the native `capy-acp` provider.                                    |
-| `/api/capy-acp-sessions` | `capyApi.ts`          | Map of local ACP `sessionId` → Capy `jam_...` thread ids for `Open in T3 ↗`.                                                                          |
+| Path                                                                              | Used by               | Purpose                                                                                                                                               |
+| --------------------------------------------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/custom-workspace`                                                           | `useWorkspaceSync.ts` | Two-way sync of groups, labels, notes, parent overrides, lenses, Council/Swarm rooms & presets, and favorite presets between Desktop and a phone PWA. |
+| `/api/amp-proxy/*`                                                                | `ampApi.ts`           | CORS pass-through to Amp External API v2 (`ampcode.com` or a custom Amp domain).                                                                      |
+| `/api/capy-proxy/*`                                                               | `capyApi.ts`          | CORS + SSE pass-through to `https://api.capy.ai/api/v1`.                                                                                              |
+| `/api/capy-acp-key`                                                               | `capyApi.ts`          | Origin-locked loopback/Tailnet write of `~/.config/capy/api-key` (mode `0600`) for the native `capy-acp` provider.                                    |
+| `/api/capy-acp-sessions`                                                          | `capyApi.ts`          | Map of local ACP `sessionId` → Capy `jam_...` thread ids for `Open in T3 ↗`.                                                                          |
+| `/api/hoplite-proxy/*` and `/api/hoplite-acp-proxy`                               | `hopliteApi.ts`       | Hoplite API, event streams and ACP actions.                                                                                                           |
+| `/api/hoplite-terminal-status/:threadId` and `/api/hoplite-terminal-ws/:threadId` | `hopliteApi.ts`       | Sandbox terminal status and WebSocket connection.                                                                                                     |
 
-The overlay talks to `http://127.0.0.1:3774/...` from Desktop/Electron, or same-origin `/api/...` when the page itself is served on port 3774. If the sidecar is down:
+Desktop uses `http://127.0.0.1:3774/...`. Pages on port 3774 use same-origin `/api/...`. Hoplite also tries port 3774 on the same Tailscale host when the page uses standard HTTPS. If the sidecar is down:
 
 - Groups, filters, Canvas, Council, Swarm, Feed, and Home still work (Zustand persist in `t3code:custom-workspace:v1`).
 - Amp Tokens stay in device-local `t3code:amp-external-api:v1` and Amp falls back to a direct browser request (often blocked by CORS).
-- Capy API calls fall back to direct `api.capy.ai`; ACP key sync is skipped until `:3774` is reachable.
+- Capy can retry reads directly at `api.capy.ai`. It does not replay writes after a proxy failure. ACP key sync requires the companion.
+- Hoplite cannot use the companion's CLI credentials or terminal relay.
 
 Amp PATs/M2M tokens are **never** written into workspace sync.
 
@@ -162,7 +167,8 @@ Amp PATs/M2M tokens are **never** written into workspace sync.
 | `apps/web/src/components/AppSidebarLayout.tsx`                                                         | Sole upstream mount: custom sidebar, tab bar, main surface, outer shell.                                             |
 | `apps/web/src/custom/CustomOuterShell.tsx`                                                             | Bottom bar, **Custom Views** menu, global `Alt+…` shortcuts, Zen, quotas, `:3774` sync hook, Glasshouse polish flag. |
 | `apps/web/src/custom/CustomSidebarShell.tsx`                                                           | Groups / Projects / Envs / Stock sidebars, filters, bulk sweeps.                                                     |
-| `apps/web/src/custom/CustomMainSurface.tsx`                                                            | Swaps chat for Home, Feed, Canvas, Swarm, Council, Amp, Capy, Space.                                                 |
+| `apps/web/src/custom/CustomMainSurface.tsx`                                                            | Swaps chat for Home, Feed, Canvas, Swarm, Council, Amp, Capy, Hoplite or Space.                                      |
+| `apps/web/src/custom/CustomHopliteView.tsx` / `HopliteSecondaryTabs.tsx` / `hopliteApi.ts`             | Hoplite Dashboard.                                                                                                   |
 | `apps/web/src/custom/CustomTabBar.tsx`                                                                 | Deliberate pinned tabs + `Alt+N` Needs You.                                                                          |
 | `apps/web/src/custom/workspaceStore.ts`                                                                | Overlay state (Zustand persist + export/import for `:3774`).                                                         |
 | `apps/web/src/custom/useCustomThreadsData.ts`                                                          | Live T3 threads adapted for custom filters, nesting, status.                                                         |
@@ -186,6 +192,7 @@ Amp PATs/M2M tokens are **never** written into workspace sync.
    BASE="https://github.com/thelaggingway/t3code/releases/download/custom-frontend-latest"
    TARGET="$HOME/.local/share/t3code-custom-frontend"
    PREV="$HOME/.local/share/t3code-custom-frontend.prev"
+   mkdir -p "$(dirname "$TARGET")"
    TMP=$(mktemp -d)
    STAGE=$(mktemp -d "${TARGET}.staging.XXXXXX")
    trap 'rm -rf "$TMP" "$STAGE"' EXIT
@@ -194,7 +201,11 @@ Amp PATs/M2M tokens are **never** written into workspace sync.
    curl -fsSL "$BASE/SHA256SUMS" -o "$TMP/SHA256SUMS"
    curl -fsSL "$BASE/t3code-custom-frontend.tar.gz" -o "$TMP/t3code-custom-frontend.tar.gz"
 
-   (cd "$TMP" && sha256sum -c SHA256SUMS)
+   if command -v sha256sum >/dev/null; then
+     (cd "$TMP" && sha256sum -c SHA256SUMS)
+   else
+     (cd "$TMP" && shasum -a 256 -c SHA256SUMS)
+   fi
    tar -xzf "$TMP/t3code-custom-frontend.tar.gz" -C "$STAGE"
    test -f "$STAGE/index.html"
    cp "$TMP/VERSION" "$STAGE/VERSION"
@@ -211,7 +222,7 @@ Amp PATs/M2M tokens are **never** written into workspace sync.
    - **Windows**: extract the tarball anywhere (for example `%LOCALAPPDATA%\t3code-custom-frontend`) and paste that folder. The bash snippet above is for Linux/macOS.
 
 3. **Rollback anytime**:
-   - **Stock UI (1-click)**: **View → Restore Bundled Frontend**, or sidebar mode **Stock**
-   - **Previous custom build**: `mv ~/.local/share/t3code-custom-frontend{,.bad} && mv ~/.local/share/t3code-custom-frontend{.prev,}`
+   - **Bundled UI**: **View → Restore Bundled Frontend**
+   - **Previous custom build**: If the `.prev` folder exists, select it with **View → Use Custom Frontend…** before running another update.
 
 Live-reload from this worktree instead of the tarball: `vp run dev:web`, then paste the printed **Local** URL into **View → Use Custom Frontend…**. That is the stock T3 [custom frontends](./docs/user/custom-frontends.md) flow; this overlay does not change it.

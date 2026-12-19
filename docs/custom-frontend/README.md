@@ -10,4 +10,4 @@ Privacy-safe live captures of the overlay on T3 Code Desktop. Feature guide: [`C
 | [agent-feed.png](./agent-feed.png)             | Agent Feed (`Alt+F`)                                                 |
 | [model-picker.png](./model-picker.png)         | Unified Model Picker (`Alt+M`)                                       |
 
-Amp Threads (`Alt+A`) and Capy Native UI (`Alt+Y`) are documented in the guide; they are not in this screenshot set yet.
+The guide also covers Amp Threads (`Alt+A`), Capy (`Alt+Y`) and Hoplite (`Alt+O`). This set has no screenshots of those views yet.

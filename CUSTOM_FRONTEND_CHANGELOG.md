@@ -2,17 +2,19 @@
 
 All notable UI changes in `thelaggingway/t3code` (`custom-frontend` branch).
 
+## 2026-12-19
+
+### Documentation
+
+- Updated the fork guide, screenshot index and install steps. The guide now covers the companion routes for Amp, Capy and Hoplite, Council Grid and Stream layouts, favorite aliases and **From Favorites**, and how Stock mode disables Glasshouse styling without unloading the overlay.
+
 ## 2026-12-18
-
-### Changed
-
-- **Documentation audit against the current overlay**: Clarified that this branch is a **personal frontend-only overlay** (stock server, desktop, mobile, and contracts). Added a fork note at the top of `AGENTS.md`, expanded the root `README.md` callout (Amp, Capy, Custom Views, rollback), and rewrote `CUSTOM_FRONTEND.md` with architecture, agent rules, a local `:3774` sidecar table, an overlay source map, Amp/Capy visual-tour entries, Windows extract notes, and a `docs/custom-frontend/README.md` screenshot index. Stock `docs/user/` and `docs/internals/` stay upstream T3 Code docs.
 
 ### Added
 
-- **Glasshouse polish actually applied (`CustomOuterShell.tsx`, `glasshouse.css`)**: Custom sidebar modes now set `html[data-custom-polish="true"]` (and **Stock** removes it). The stylesheet was already imported; without the attribute its rules never matched.
-- **Advisory Council Grid vs Stream layout (`CustomCouncilView.tsx`)**: Documented the existing large-screen **Grid** (side-by-side advisor columns, default) / **Stream** (single chronological timeline) toggle.
-- **Model Picker favorites power tools**: Documented `#N` badges, `@alias` composer autocomplete, saved effort presets, `Insert for subagents` / `Copy`, and `★ From Favorites` in Council and Swarm (shipped 2026-12-16; missing from the feature guide).
+- **Hoplite Dashboard (`Alt+O`) & Native `hoplite acp` Integration (`hopliteApi.ts`, `hopliteApi.test.ts`, `HopliteSecondaryTabs.tsx`, `CustomHopliteView.tsx`, `types.ts`, `workspaceStore.ts`, `CustomMainSurface.tsx`, `CustomOuterShell.tsx`)**:
+  - **Hybrid REST + Dual-Stream SSE + Scoped Streamable HTTP ACP Client**: Connects via `:3774/api/hoplite-proxy/*` and `:3774/api/hoplite-acp-proxy` with server-side member CLI key (`hoplite login`) injection, device-local Personal API key (`t3code:hoplite-api:v1`, never synced), or Hybrid mode; implements Hoplite's exact durable event consistency (`GET /api/events/head` → snapshots → `Last-Event-ID` SSE with heartbeat cursors, `410 cursor_expired` recovery, and separate thread-filtered live draft stream) plus scoped ACP sessions for `Steer`, shared `Queue`, live `session/request_permission` approvals, `_hoplite/tool/detail`, and `compactsContext` warnings.
+  - **5-Tab Web-Dashboard Parity Surface & Interactive Ghostty Sandbox Terminal**: Includes **Threads** (live drafts, tool activity cards, run failure cards, inline approvals/questions/queue, model/reasoning/speed/skills/presigned attachments, authoritative `nativeThreadId` T3 ACP cross-linking, and a 6-panel right inspector for **Diff**, **PR & Auto-Fix Loop**, **Managed Preview**, **Checkpoints & Recovery**, **Interactive Ghostty Sandbox Terminal** using `ttyd` binary framing over `:3774/api/hoplite-terminal-ws/:threadId` + `_hoplite/sandbox/exec`, and **Thread Usage & Spend Limit**), **Swarms** (create/promote/chat/stop/children/restore/cost), **Automations** (CRUD/run/executions), **Projects & Config** (Projects, GitHub repos, write-only Env Vars, MCP Servers, Org Skills, Linear, PR Auto-Fix policy, Webhooks), and **Usage & Billing**.
 
 ## 2026-12-17
 
