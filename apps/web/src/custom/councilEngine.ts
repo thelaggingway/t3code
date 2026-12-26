@@ -1,10 +1,6 @@
-import type {
-  ModelSelection,
-  ProviderOptionSelection,
-  SelectProviderOptionDescriptor,
-  ServerProvider,
-  ServerProviderModel,
-} from "@t3tools/contracts";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderOptionSelection, SelectProviderOptionDescriptor } from "@t3tools/contracts/model";
+import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
 
 export type CouncilSeatRole = "advisor" | "chairman";
 

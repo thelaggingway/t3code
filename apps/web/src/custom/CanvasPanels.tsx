@@ -1,11 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import {
-  EnvironmentId,
-  type ThreadId,
-  type DevicePlatform,
-} from "@t3tools/contracts";
+import { EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { DevicePlatform } from "@t3tools/contracts/device";
 import { AsyncResult } from "effect/reactivity";
 import {
   CheckSquareIcon,

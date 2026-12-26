@@ -2,6 +2,12 @@
 
 All notable UI changes in `thelaggingway/t3code` (`custom-frontend` branch).
 
+## 2026-12-26
+
+### Fixed
+
+- Restored nightly build compatibility with the new contracts exports, shared model ordering and sidebar mount. Nightly updates now merge upstream and save the merge only after publishing.
+
 ## 2026-12-22
 
 ### Added

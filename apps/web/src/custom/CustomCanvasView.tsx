@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import { useLocation, useRouter } from "@tanstack/react-router";

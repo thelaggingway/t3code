@@ -4,17 +4,12 @@ import {
   replaceDescriptorCurrentValue,
   selectableProviderOptionChoices,
 } from "@t3tools/client-runtime/model-traits";
-import type {
-  EnvironmentId,
-  ModelSelection,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderOptionDescriptor,
-  ProviderOptionSelection,
-  RuntimeMode,
-  ServerProvider,
-  ServerProviderModel,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderOptionDescriptor, ProviderOptionSelection } from "@t3tools/contracts/model";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionDescriptors,
@@ -70,7 +65,7 @@ import {
 } from "./CustomStepSlider";
 import { type FavoriteModelPreset, useCustomWorkspaceStore } from "./workspaceStore";
 import { cn } from "../lib/utils";
-import { providerModelKey } from "../modelOrdering";
+import { providerModelKey } from "@t3tools/client-runtime/model-ordering";
 import {
   deriveProviderInstanceEntries,
   hasInstanceBadge,

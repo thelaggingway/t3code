@@ -7,7 +7,7 @@ Ascend is a **personal frontend overlay** for T3 Code Desktop (`thelaggingway/t3
 Load this UI with **View → Use Custom Frontend…**. This guide describes the branch. The downloadable build can lag behind it. Check the release `VERSION` against your desktop version before installing. Only load a build you trust: it runs with desktop permissions.
 
 - **Frontend-only guarantee**: No fork changes to `apps/desktop`, `apps/server`, `apps/mobile`, `apps/mobile-nitro`, or `packages/*`. Overlay code is `apps/web/src/custom/` plus a thin mount in `apps/web/src/components/AppSidebarLayout.tsx`. Release automation is `.github/workflows/custom-frontend.yml`. Overlay docs are this file, [`CUSTOM_FRONTEND_CHANGELOG.md`](./CUSTOM_FRONTEND_CHANGELOG.md), the README callout, the `AGENTS.md` fork note, and screenshots in [`docs/custom-frontend/`](./docs/custom-frontend/).
-- **Nightly checks**: GitHub Actions checks for a new upstream `v*-nightly.*` tag every six hours. It skips scheduled builds when the branch already includes the tag. After a successful rebase, typecheck and build, it publishes to [`custom-frontend-latest`](https://github.com/thelaggingway/t3code/releases/tag/custom-frontend-latest). Documentation-only pushes do not trigger a release.
+- **Nightly checks**: GitHub Actions checks for a new upstream `v*-nightly.*` tag every six hours. It skips scheduled builds when the branch already includes the tag. It merges the nightly locally, typechecks and builds the overlay, then publishes to [`custom-frontend-latest`](https://github.com/thelaggingway/t3code/releases/tag/custom-frontend-latest). It only attempts to save the merge after publishing. Documentation-only pushes do not trigger a release.
 - **Summit design credit**: The Summit visual system and 5-layout architecture (`Ridge`, `Vista`, `Traverse`, `Drift`, `Horizon`) are based on the design methodology and interactive prototype shared by [Fayeque Peerzade (`@fayequepeerzade`)](https://x.com/fayequepeerzade), wired end-to-end across this custom frontend overlay on desktop and mobile.
 - **Rollback**: **View → Restore Bundled Frontend** unloads the overlay. **Stock** restores the native sidebar and chat while the custom build stays loaded. The installer below keeps the previous build in `~/.local/share/t3code-custom-frontend.prev`.
 
@@ -28,7 +28,7 @@ If a feature needs a server route, desktop IPC, or contract change, it does not 
 3. Do not edit `apps/server`, `apps/desktop`, `apps/mobile*`, or `packages/*` for overlay work.
 4. Register new surfaces in `customViews.tsx` (menus, sidebar, rail), add their keyboard shortcut to `CustomOuterShell`, and, if they need persistence, `workspaceStore.ts`.
 5. Update this guide and add a dated `CUSTOM_FRONTEND_CHANGELOG.md` entry in the same change as any user-visible overlay change.
-6. Leave `docs/user/` and `docs/internals/` alone unless a nightly rebase made stock guidance false.
+6. Leave `docs/user/` and `docs/internals/` alone unless a nightly merge made stock guidance false.
 
 ---
 
@@ -230,7 +230,7 @@ Amp, Capy and Hoplite requests go through the companion when it is running. Atta
 | `apps/web/src/custom/CustomCapyView.tsx` / `CapySecondaryTabs.tsx` / `capyApi.ts`                      | Capy Native UI.                                                                                      |
 | `apps/web/src/custom/CustomModelPicker.tsx` / `CustomComposerModelPicker.tsx` / `CustomStepSlider.tsx` | Unified model picker.                                                                                |
 | `apps/web/src/custom/CustomHomeView.tsx` / `CustomFeedView.tsx` / `CustomSpaceView.tsx`                | Home, Feed, Group Space.                                                                             |
-| `.github/workflows/custom-frontend.yml`                                                                | Nightly rebase, typecheck, static build, `custom-frontend-latest` release.                           |
+| `.github/workflows/custom-frontend.yml`                                                                | Nightly merge, typecheck, static build, `custom-frontend-latest` release.                            |
 
 ---
 

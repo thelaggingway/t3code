@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   AlertCircleIcon,
   ArrowLeftIcon,

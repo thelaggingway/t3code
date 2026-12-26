@@ -1,5 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ServerProvider } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -61,7 +63,7 @@ function SeatConfigRow({
   providers: readonly ServerProvider[];
   environmentId: EnvironmentId | null;
   favorites: readonly CustomModelFavoriteRef[];
-  onToggleFavorite: (instanceId: import("@t3tools/contracts").ProviderInstanceId, slug: string) => void;
+  onToggleFavorite: (instanceId: ProviderInstanceId, slug: string) => void;
   canRemove: boolean;
   onChange: (next: CouncilSeatConfig) => void;
   onRemove: () => void;

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ArchiveIcon, CheckIcon, LayersIcon, SparklesIcon } from "lucide-react";
 
 import { useThreadActions } from "../hooks/useThreadActions";

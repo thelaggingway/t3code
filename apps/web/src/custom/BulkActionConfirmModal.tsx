@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ArchiveIcon, CheckCircle2Icon, MonitorIcon, XIcon } from "lucide-react";
 
 import { useThreadActions } from "../hooks/useThreadActions";

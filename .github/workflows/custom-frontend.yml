@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       target_tag:
-        description: "Optional upstream tag to rebase onto (defaults to latest v*-nightly.*)"
+        description: "Optional upstream tag to merge (defaults to latest v*-nightly.*)"
         required: false
         default: ""
       force_build:
@@ -39,8 +39,10 @@ jobs:
           ref: custom-frontend
           fetch-depth: 0
 
-      - name: Auto-rebase onto latest upstream nightly tag
-        id: rebase
+      - name: Merge latest upstream nightly tag
+        id: nightly
+        env:
+          TARGET_TAG: ${{ inputs.target_tag }}
         shell: bash
         run: |
           set -euo pipefail
@@ -49,12 +51,15 @@ jobs:
 
           git remote add upstream https://github.com/pingdotgg/t3code.git 2>/dev/null || true
 
-          TARGET_TAG="${{ inputs.target_tag }}"
           if [ -z "$TARGET_TAG" ]; then
             TARGET_TAG=$(git ls-remote --tags --refs https://github.com/pingdotgg/t3code.git "refs/tags/v*-nightly.*" \
               | awk '{sub("refs/tags/", "", $2); print $2}' \
               | sort -V \
               | tail -n 1)
+          fi
+          if [[ ! "$TARGET_TAG" =~ ^v[0-9][a-zA-Z0-9.+-]*$ ]]; then
+            echo "::error::Expected an upstream version tag."
+            exit 1
           fi
           echo "Target upstream tag: $TARGET_TAG"
           echo "tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
@@ -68,22 +73,20 @@ jobs:
               exit 0
             fi
           else
-            echo "Rebasing custom-frontend onto $TARGET_TAG..."
-            if ! git rebase "$TARGET_TAG"; then
-              git rebase --abort || true
-              echo "::error::Auto-rebase onto $TARGET_TAG hit a conflict. Previous release remains untouched."
+            echo "Merging $TARGET_TAG into custom-frontend..."
+            if ! git merge --no-edit "refs/tags/$TARGET_TAG"; then
+              git merge --abort || true
+              echo "::error::Merge of $TARGET_TAG hit a conflict. Previous release remains untouched."
               exit 1
             fi
-            if ! git push --force-with-lease origin HEAD:custom-frontend; then
-              echo "::warning::Rebased onto $TARGET_TAG locally, but could not push branch (likely upstream workflow file changes requiring user token). Proceeding to build and publish release tarball."
-            fi
+            echo "merged=true" >> "$GITHUB_OUTPUT"
           fi
 
           echo "skip=false" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Install Vite+
-        if: steps.rebase.outputs.skip != 'true'
+        if: steps.nightly.outputs.skip != 'true'
         shell: bash
         run: |
           curl -fsSL https://vite.plus | bash
@@ -91,14 +94,14 @@ jobs:
           echo "$HOME/.local/share/vite-plus/fallback-bin" >> "$GITHUB_PATH"
 
       - name: Install dependencies
-        if: steps.rebase.outputs.skip != 'true'
+        if: steps.nightly.outputs.skip != 'true'
         shell: bash
         run: |
           . "$HOME/.config/vite-plus/env"
           vp i
 
       - name: Typecheck apps/web
-        if: steps.rebase.outputs.skip != 'true'
+        if: steps.nightly.outputs.skip != 'true'
         shell: bash
         run: |
           . "$HOME/.config/vite-plus/env"
@@ -106,7 +109,7 @@ jobs:
           ../../node_modules/.bin/effect-tsgo tsrs --noEmit
 
       - name: Build apps/web (static dist without sourcemaps)
-        if: steps.rebase.outputs.skip != 'true'
+        if: steps.nightly.outputs.skip != 'true'
         shell: bash
         run: |
           . "$HOME/.config/vite-plus/env"
@@ -114,12 +117,12 @@ jobs:
           T3CODE_WEB_SOURCEMAP=0 vp build
 
       - name: Package release tarball & checksum
-        if: steps.rebase.outputs.skip != 'true'
+        if: steps.nightly.outputs.skip != 'true'
         shell: bash
         run: |
           set -euo pipefail
-          TAG="${{ steps.rebase.outputs.tag }}"
-          SHA="${{ steps.rebase.outputs.sha }}"
+          TAG="${{ steps.nightly.outputs.tag }}"
+          SHA="${{ steps.nightly.outputs.sha }}"
           VERSION="${TAG}+${SHA}"
           mkdir -p release-out
           echo "$VERSION" > release-out/VERSION
@@ -128,14 +131,14 @@ jobs:
           ls -lh release-out
 
       - name: Publish GitHub Release (custom-frontend-latest)
-        if: steps.rebase.outputs.skip != 'true'
+        if: steps.nightly.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
-          TAG="${{ steps.rebase.outputs.tag }}"
-          SHA="${{ steps.rebase.outputs.sha }}"
+          TAG="${{ steps.nightly.outputs.tag }}"
+          SHA="${{ steps.nightly.outputs.sha }}"
           VERSION="${TAG}+${SHA}"
           NOTES_FILE="release-out/RELEASE_NOTES.md"
           {
@@ -173,4 +176,11 @@ jobs:
               release-out/SHA256SUMS \
               --title "Custom Frontend (${VERSION})" \
               --notes-file "$NOTES_FILE"
+          fi
+
+      - name: Save published nightly merge
+        if: steps.nightly.outputs.merged == 'true'
+        run: |
+          if ! git push origin HEAD:custom-frontend; then
+            echo "::warning::Release published, but the branch could not be updated. Check workflow permissions and concurrent pushes."
           fi

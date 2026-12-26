@@ -1,17 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import {
-  DEFAULT_RUNTIME_MODE,
-  type EnvironmentId,
-  type ModelSelection,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type ProviderOptionSelection,
-  type RuntimeMode,
-  type ScopedThreadRef,
-  type ServerProviderModel,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { DEFAULT_RUNTIME_MODE, type RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderOptionSelection } from "@t3tools/contracts/model";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ServerProviderModel } from "@t3tools/contracts/server";
 import { createModelSelection, normalizeSelectionOptions } from "@t3tools/shared/model";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
@@ -50,7 +45,7 @@ import {
   formatSingleFavoriteInline,
   type SubagentFavoriteEntry,
 } from "./CustomModelPicker";
-import { providerModelKey } from "../modelOrdering";
+import { providerModelKey } from "@t3tools/client-runtime/model-ordering";
 import { useCustomWorkspaceStore } from "./workspaceStore";
 import { routeSegments } from "./threadRoute";
 

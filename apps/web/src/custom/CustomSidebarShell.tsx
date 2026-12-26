@@ -58,7 +58,7 @@ import {
   usePrimaryEnvironmentId,
 } from "../state/environments";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { openCommandPalette } from "../commandPaletteBus";
 import { useThreadActions } from "../hooks/useThreadActions";
 import { popOutThread } from "../threadPopoutActions";
