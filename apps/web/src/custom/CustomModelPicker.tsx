@@ -743,8 +743,26 @@ export function CustomModelPickerPanel(props: CustomModelPickerPanelProps) {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
 
+  const isCoarsePointer = () =>
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches;
+
+  const focusSearchIfDesktop = () => {
+    if (!isCoarsePointer()) {
+      searchInputRef.current?.focus({ preventScroll: true });
+    }
+  };
+
   useEffect(() => {
-    searchInputRef.current?.focus({ preventScroll: true });
+    if (isCoarsePointer()) {
+      const activeEl = document.activeElement;
+      if (activeEl instanceof HTMLElement && activeEl !== searchInputRef.current) {
+        activeEl.blur();
+      }
+    } else {
+      searchInputRef.current?.focus({ preventScroll: true });
+    }
   }, []);
 
   const entryById = useMemo(
@@ -1067,7 +1085,7 @@ export function CustomModelPickerPanel(props: CustomModelPickerPanelProps) {
               type="button"
               onClick={() => {
                 setSelectedTab("favorites");
-                searchInputRef.current?.focus({ preventScroll: true });
+                focusSearchIfDesktop();
               }}
               aria-pressed={selectedTab === "favorites"}
               title="Favorites"
@@ -1094,7 +1112,7 @@ export function CustomModelPickerPanel(props: CustomModelPickerPanelProps) {
                 disabled={locked}
                 onClick={() => {
                   setSelectedTab(entry.instanceId);
-                  searchInputRef.current?.focus({ preventScroll: true });
+                  focusSearchIfDesktop();
                 }}
                 aria-pressed={active}
                 title={
@@ -1174,7 +1192,7 @@ export function CustomModelPickerPanel(props: CustomModelPickerPanelProps) {
             type="button"
             onClick={() => {
               setSearchQuery("");
-              searchInputRef.current?.focus({ preventScroll: true });
+              focusSearchIfDesktop();
             }}
             className="rounded p-0.5 text-muted-foreground hover:text-foreground"
             aria-label="Clear search"
