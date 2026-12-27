@@ -207,28 +207,41 @@ export function HomeLauncher({
           className="block max-h-60 min-h-17 w-full resize-none field-sizing-content bg-transparent px-2 pt-1.5 pb-2 text-base leading-6 outline-none placeholder:text-muted-foreground"
         />
         <div className="flex flex-wrap items-center gap-1">
-          <PickerChip
-            Icon={FolderIcon}
-            label="Project"
-            text={selected?.title ?? "Add a project"}
-            value={selected?.value ?? ""}
-            onChange={setPickedProject}
-            options={projectOptions}
-          />
-          <PickerChip
-            Icon={LayersIcon}
-            label="Group"
-            text={group?.name ?? "No group"}
-            value={groupId}
-            onChange={setGroupId}
-            options={[
-              { value: "", label: "No group" },
-              ...buildHierarchicalGroupOptions(groups).map((option) => ({
-                value: option.id,
-                label: option.label,
-              })),
-            ]}
-          />
+          {projectOptions.length > 0 ? (
+            <PickerChip
+              Icon={FolderIcon}
+              label="Project"
+              text={selected?.title ?? "Select project"}
+              value={selected?.value ?? ""}
+              onChange={setPickedProject}
+              options={projectOptions}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => useCustomWorkspaceStore.getState().openProjectCreateModal()}
+              className="inline-flex h-8 items-center gap-2 rounded-lg px-2 text-[0.8125rem] font-medium text-(--summit-accent) transition-colors hover:bg-accent max-sm:h-10"
+            >
+              <FolderIcon className="size-4 shrink-0" />
+              <span>New project</span>
+            </button>
+          )}
+          {groups.length > 0 ? (
+            <PickerChip
+              Icon={LayersIcon}
+              label="Group"
+              text={group?.name ?? "No group"}
+              value={groupId}
+              onChange={setGroupId}
+              options={[
+                { value: "", label: "No group" },
+                ...buildHierarchicalGroupOptions(groups).map((option) => ({
+                  value: option.id,
+                  label: option.label,
+                })),
+              ]}
+            />
+          ) : null}
           {group ? (
             <label className="flex h-8 cursor-pointer items-center gap-2 rounded-lg px-2 text-xs text-muted-foreground hover:text-foreground">
               <input

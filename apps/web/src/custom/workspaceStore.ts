@@ -12,12 +12,6 @@ import {
   type SwarmPreset,
   type SwarmRoom,
 } from "./swarmEngine";
-import {
-  INITIAL_CUSTOM_GROUPS,
-  INITIAL_CUSTOM_LABELS,
-  INITIAL_THREAD_LABELS,
-  createInitialDemoThreads,
-} from "./demoData";
 import { DEFAULT_CUSTOM_FILTERS, normalizeFilters } from "./filterUtils";
 import type {
   CustomGroup,
@@ -68,6 +62,54 @@ export interface FavoriteModelPreset {
   alias?: string;
   options?: Array<{ id: string; value: string | boolean }>;
   effortHint?: string;
+}
+
+const LEGACY_DEMO_GROUP_IDS = new Set([
+  "grp-custom-frontend",
+  "grp-wyrdwerk-ops",
+  "grp-omarchy",
+]);
+
+const LEGACY_DEMO_LABEL_IDS = new Set([
+  "lbl-deploy",
+  "lbl-ci",
+  "lbl-experiment",
+  "lbl-readonly",
+  "lbl-ops",
+]);
+
+function stripLegacyDemoGroups(groups: unknown): CustomGroup[] {
+  if (!Array.isArray(groups)) return [];
+  return (groups as CustomGroup[]).filter((g) => {
+    if (!g || typeof g !== "object") return false;
+    if (!LEGACY_DEMO_GROUP_IDS.has(g.id)) return true;
+    const realMembers = (g.memberThreadKeys ?? []).filter((k) => !String(k).startsWith("demo-"));
+    return realMembers.length > 0;
+  });
+}
+
+function stripLegacyDemoLabels(
+  labels: unknown,
+  threadLabels: Record<string, string[]>,
+): CustomLabel[] {
+  if (!Array.isArray(labels)) return [];
+  const usedByReal = new Set<string>();
+  for (const [key, ids] of Object.entries(threadLabels)) {
+    if (key.startsWith("demo-")) continue;
+    for (const id of ids ?? []) usedByReal.add(id);
+  }
+  return (labels as CustomLabel[]).filter(
+    (l) => l && (!LEGACY_DEMO_LABEL_IDS.has(l.id) || usedByReal.has(l.id)),
+  );
+}
+
+function stripDemoThreadLabels(raw: unknown): Record<string, string[]> {
+  if (!raw || typeof raw !== "object") return {};
+  const out: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, string[]>)) {
+    if (!k.startsWith("demo-") && Array.isArray(v)) out[k] = v;
+  }
+  return out;
 }
 
 function normalizeProjectConfigs(value: unknown): ProjectWorkspaceConfig[] {
@@ -283,7 +325,7 @@ interface CustomWorkspaceState {
 export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
   persist(
     (set, get) => ({
-      sidebarMode: "groups",
+      sidebarMode: "projects",
       summitDensity: "comfortable",
       demoMode: false,
       filtersExpanded: false,
@@ -315,15 +357,15 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
       pendingNewChildParentKey: null,
       selectedDemoThreadKey: null,
       filters: { ...DEFAULT_FILTERS },
-      groups: INITIAL_CUSTOM_GROUPS,
-      labels: INITIAL_CUSTOM_LABELS,
-      threadLabels: INITIAL_THREAD_LABELS,
+      groups: [],
+      labels: [],
+      threadLabels: {},
       parentByThreadKey: {},
       threadLinks: [],
       collapsedParents: {},
       collapsedSections: {},
       pinnedOverrides: {},
-      demoThreads: createInitialDemoThreads(),
+      demoThreads: [],
 
       setSidebarMode: (sidebarMode) => set({ sidebarMode }),
       setSummitDensity: (summitDensity) => set({ summitDensity }),
@@ -936,11 +978,19 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
       importConfigJson: (raw) => {
         try {
           const parsed = JSON.parse(raw) as Partial<CustomWorkspaceState>;
-          set((state) => ({
-            groups: Array.isArray(parsed.groups) ? parsed.groups : state.groups,
-            labels: Array.isArray(parsed.labels) ? parsed.labels : state.labels,
-            threadLabels: parsed.threadLabels ?? state.threadLabels,
-            parentByThreadKey: parsed.parentByThreadKey ?? state.parentByThreadKey,
+          set((state) => {
+            const cleanedThreadLabels = parsed.threadLabels
+              ? stripDemoThreadLabels(parsed.threadLabels)
+              : state.threadLabels;
+            return {
+              groups: Array.isArray(parsed.groups)
+                ? stripLegacyDemoGroups(parsed.groups)
+                : state.groups,
+              labels: Array.isArray(parsed.labels)
+                ? stripLegacyDemoLabels(parsed.labels, cleanedThreadLabels)
+                : state.labels,
+              threadLabels: cleanedThreadLabels,
+              parentByThreadKey: parsed.parentByThreadKey ?? state.parentByThreadKey,
             threadLinks: Array.isArray(parsed.threadLinks) ? parsed.threadLinks : state.threadLinks,
             groupNotes:
               parsed.groupNotes && typeof parsed.groupNotes === "object"
@@ -970,7 +1020,8 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
             projectConfigs: Array.isArray(parsed.projectConfigs)
               ? normalizeProjectConfigs(parsed.projectConfigs)
               : state.projectConfigs,
-          }));
+            };
+          });
           return true;
         } catch {
           return false;
@@ -987,9 +1038,13 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
               filters: normalizeFilters(l.filters),
             }))
           : currentState.savedLenses;
+        const cleanedThreadLabels = stripDemoThreadLabels(persisted.threadLabels);
         return {
           ...currentState,
           ...persisted,
+          groups: stripLegacyDemoGroups(persisted.groups),
+          labels: stripLegacyDemoLabels(persisted.labels, cleanedThreadLabels),
+          threadLabels: cleanedThreadLabels,
           summitDensity: persisted.summitDensity === "compact" ? "compact" : "comfortable",
           filters: normalizeFilters(persisted.filters ?? currentState.filters),
           savedLenses: mergedLenses,

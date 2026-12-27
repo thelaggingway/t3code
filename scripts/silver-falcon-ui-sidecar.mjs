@@ -603,24 +603,30 @@ function shouldProxyToT3(pathname) {
   return (
     pathname === "/ws" ||
     pathname.startsWith("/ws/") ||
+    pathname === "/api" ||
     pathname.startsWith("/api/") ||
     pathname.startsWith("/rpc") ||
+    pathname.startsWith("/auth/") ||
     pathname.startsWith("/attachments/") ||
-    pathname.startsWith("/assets-proxy/")
+    pathname.startsWith("/assets-proxy/") ||
+    pathname === "/health" ||
+    pathname.startsWith("/.well-known/")
   );
 }
 
 function proxyHttpToT3(req, res) {
+  const incomingHost = req.headers.host;
+  const headers = { ...req.headers };
+  if (incomingHost && !headers["x-forwarded-host"]) {
+    headers["x-forwarded-host"] = incomingHost;
+  }
   const upstreamReq = http.request(
     {
       hostname: UPSTREAM_HOST,
       port: UPSTREAM_PORT,
       path: req.url,
       method: req.method,
-      headers: {
-        ...req.headers,
-        host: `${UPSTREAM_HOST}:${UPSTREAM_PORT}`,
-      },
+      headers,
     },
     (upstreamRes) => {
       res.writeHead(upstreamRes.statusCode || 502, upstreamRes.headers);
@@ -628,6 +634,7 @@ function proxyHttpToT3(req, res) {
     },
   );
   upstreamReq.on("error", (err) => {
+    console.error(`[silver-falcon-ui] HTTP proxy error ${req.method} ${req.url}: ${err.message}`);
     if (!res.headersSent) {
       sendJson(res, 502, { error: `T3 backend unreachable: ${err.message}` });
     }
@@ -692,24 +699,32 @@ const server = http.createServer(async (req, res) => {
 });
 
 // Transparent WebSocket upgrade tunneling to local T3 Code server (:3773)
+// Preserves Host + X-Forwarded-Host so T3's same-origin cookie/CSRF checks pass behind Cloudflare Tunnel.
 server.on("upgrade", (req, socket, head) => {
   const upstream = net.connect(UPSTREAM_PORT, UPSTREAM_HOST, () => {
     const headerLines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
+    let hasXForwardedHost = false;
+    let hostVal = "";
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
       const k = req.rawHeaders[i];
       const v = req.rawHeaders[i + 1];
-      if (k.toLowerCase() === "host") {
-        headerLines.push(`Host: ${UPSTREAM_HOST}:${UPSTREAM_PORT}`);
-      } else {
-        headerLines.push(`${k}: ${v}`);
-      }
+      const lower = k.toLowerCase();
+      if (lower === "host") hostVal = v;
+      if (lower === "x-forwarded-host") hasXForwardedHost = true;
+      headerLines.push(`${k}: ${v}`);
+    }
+    if (hostVal && !hasXForwardedHost) {
+      headerLines.push(`X-Forwarded-Host: ${hostVal}`);
     }
     upstream.write(`${headerLines.join("\r\n")}\r\n\r\n`);
     if (head && head.length > 0) upstream.write(head);
     upstream.pipe(socket);
     socket.pipe(upstream);
   });
-  upstream.on("error", () => socket.destroy());
+  upstream.on("error", (err) => {
+    console.error(`[silver-falcon-ui] WS upgrade error ${req.url}: ${err.message}`);
+    socket.destroy();
+  });
   socket.on("error", () => upstream.destroy());
 });
 
