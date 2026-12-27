@@ -300,57 +300,8 @@ html[data-custom-polish="true"] [data-sidebar-control] button:hover {
   color: var(--foreground);
 }
 
-/* Traverse: the toggle sits on the blue rail while the sidebar is open. */
-html[data-custom-polish="true"][data-summit-layout="traverse"]
-  [data-slot="sidebar-wrapper"][data-sidebar-state="expanded"]
-  [data-sidebar-control]
-  button {
-  color: rgb(255 255 255 / 92%);
-}
-
-html[data-custom-polish="true"][data-summit-layout="traverse"]
-  [data-slot="sidebar-wrapper"][data-sidebar-state="expanded"]
-  [data-sidebar-control]
-  button:hover {
-  background: rgb(255 255 255 / 16%);
-  color: #fff;
-}
-
-.summit-rail {
-  background: linear-gradient(var(--summit-rail-top), var(--summit-rail-bottom));
-}
-
-/* Drift: the sidebar floats as a card on the page ground. */
-html[data-custom-polish="true"][data-summit-layout="drift"] {
-  [data-app-sidebar],
-  [data-app-sidebar] [data-slot="sidebar-inner"] {
-    border-color: transparent;
-    background: var(--background);
-  }
-}
-
-/* Vista: the sidebar is only its icon rail. The inline width stays for the other layouts. */
-@media (min-width: 768px) {
-  html[data-custom-polish="true"][data-summit-layout="vista"] {
-    [data-slot="sidebar-wrapper"] {
-      --sidebar-width: 3rem !important;
-    }
-
-    [data-sidebar="rail"] {
-      display: none;
-    }
-  }
-
-  /* The macOS window buttons are wider than the rail, so page headers start after them. */
-  html[data-custom-polish="true"][data-summit-layout="vista"]
-    [data-slot="sidebar-wrapper"][data-sidebar-state="expanded"][style*="--workspace-controls-left:"]
-    :is([data-chat-header], .summit-tab-bar) {
-    padding-left: calc(var(--workspace-titlebar-content-left) - 3rem + 0.5rem);
-  }
-}
-
 /*
- * Views and layout controls inside the stock chat header. The header's title already keeps clear of
+ * Views and display controls inside the stock chat header. The header's title already keeps clear of
  * the panel toggles, so the controls sit in that space and leave the same room at their right.
  */
 [data-chat-header] > .summit-header-controls {
@@ -373,27 +324,7 @@ html[data-custom-polish="true"]
   outline-offset: 1px;
 }
 
-/* Scenery: SummitScenery paints the ridgelines once and publishes them as an image. */
-.summit-scene {
-  background-image: var(--summit-scene, none);
-  background-position: 50% 100%;
-  background-repeat: no-repeat;
-  background-size: 100% 100%;
-}
-
-html[data-custom-polish="true"][data-summit-landing="true"] [data-slot="sidebar-inset"] {
-  background-image: var(--summit-scene, none);
-  background-position: 50% 100%;
-  background-repeat: no-repeat;
-  background-size: 100% min(42%, 33vw);
-}
-
 html[data-custom-polish="true"][data-summit-landing="true"] {
-  /* Stock wrappers repeat the page ground at two depths and would cover the scenery. */
-  [data-slot="sidebar-inset"] div.flex-1.bg-background {
-    background-color: transparent;
-  }
-
   [data-chat-composer-overlay="true"] h1 {
     font-weight: 600;
     letter-spacing: -0.035em;

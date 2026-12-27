@@ -5,6 +5,7 @@ import {
   ChartNoAxesColumnIcon,
   CheckIcon,
   CircleDotIcon,
+  FolderPlusIcon,
   GitPullRequestIcon,
   LayersIcon,
   type LucideIcon,
@@ -12,7 +13,6 @@ import {
   MessageSquareIcon,
   SearchIcon,
   SquarePenIcon,
-  UsersIcon,
   WorkflowIcon,
   XIcon,
 } from "lucide-react";
@@ -34,7 +34,6 @@ interface DirectoryEntry {
   readonly id: string;
   readonly label: string;
   readonly description?: string;
-  /** Extra words that should find this entry. */
   readonly keywords?: string;
   readonly shortcut?: string;
   readonly Icon?: LucideIcon;
@@ -84,7 +83,6 @@ const SETTINGS = [
 const ENTRY_SELECTOR = "[data-directory-entry]";
 const VISIBLE_SPACES = 6;
 
-/** Every place in the app, grouped and searchable: custom views, spaces, pages and settings. */
 export function SummitViewsDirectory({
   anchor,
   onClose,
@@ -96,6 +94,7 @@ export function SummitViewsDirectory({
   const pathname = useLocation({ select: (location) => location.pathname });
   const activeSurface = useCustomWorkspaceStore((s) => s.activeSurface);
   const groups = useCustomWorkspaceStore((s) => s.groups);
+  const projectConfigs = useCustomWorkspaceStore((s) => s.projectConfigs);
   const store = useCustomWorkspaceStore.getState;
   const startNewThread = useStartNewThread();
   const { allThreads } = useCustomThreadsData();
@@ -106,13 +105,11 @@ export function SummitViewsDirectory({
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const inChat = activeSurface.kind === "chat";
 
-  // A touch keyboard would cover half the directory, so only pointers start in the search box.
   useEffect(() => {
     if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus();
   }, []);
 
   const goTo = (to: (typeof PAGES)[number]["to"] | (typeof SETTINGS)[number]["to"]) => () => {
-    // These are routes, so an open custom view would keep covering them.
     store().closeSurface();
     void router.navigate({ to });
   };
@@ -148,20 +145,20 @@ export function SummitViewsDirectory({
       entries: [
         { id: "new", label: "New thread", Icon: SquarePenIcon, onSelect: () => startNewThread() },
         {
+          id: "new-project",
+          label: "New project",
+          keywords: "workspace clone repo github instabox",
+          Icon: FolderPlusIcon,
+          iconClass: "text-emerald-500",
+          onSelect: () => store().openProjectCreateModal(),
+        },
+        {
           id: "new-swarm",
-          label: "Launch swarm",
-          keywords: "new agents workers",
+          label: "New swarm space",
+          keywords: "new agents workers parallel",
           Icon: WorkflowIcon,
           iconClass: "text-sky-500",
           onSelect: () => store().openSwarmLaunchModal(),
-        },
-        {
-          id: "new-council",
-          label: "Convene council",
-          keywords: "new models debate",
-          Icon: UsersIcon,
-          iconClass: "text-violet-500",
-          onSelect: () => store().openCouncilLaunchModal(),
         },
         {
           id: "group-context",
@@ -175,6 +172,25 @@ export function SummitViewsDirectory({
         },
       ],
     },
+    ...(projectConfigs.length > 0
+      ? [
+          {
+            label: "Projects",
+            entries: projectConfigs
+              .slice(0, terms.length > 0 ? projectConfigs.length : VISIBLE_SPACES)
+              .map((project) => ({
+                id: `project-${project.slug}`,
+                label: project.name,
+                keywords: `${project.slug} ${project.repos.map((r) => r.repo).join(" ")}`,
+                color: project.color,
+                active:
+                  activeSurface.kind === "projects" &&
+                  activeSurface.projectSlug === project.slug,
+                onSelect: () => store().openProjects(project.slug),
+              })),
+          },
+        ]
+      : []),
     {
       label: "Group spaces",
       entries: groups.slice(0, terms.length > 0 ? groups.length : VISIBLE_SPACES).map((group) => ({
@@ -259,8 +275,8 @@ export function SummitViewsDirectory({
               type="text"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search views and pages"
-              aria-label="Search views and pages"
+              placeholder="Search views, projects, and pages"
+              aria-label="Search views, projects, and pages"
               className="h-9 w-full rounded-lg border border-border bg-(--summit-field) pr-2 pl-9 text-sm outline-none placeholder:text-muted-foreground focus:border-(--summit-accent) focus:ring-3 focus:ring-(--summit-accent)/12 max-md:h-11 max-md:text-base"
             />
           </label>
@@ -350,14 +366,16 @@ export function SummitViewsDirectory({
                       <span className="flex items-center gap-1.5">
                         <span className="truncate">{entry.label}</span>
                         <ViewSignalBadge signal={entry.signal} />
+                        {entry.active ? (
+                          <CheckIcon className="ml-auto size-3.5 shrink-0 text-(--summit-accent)" />
+                        ) : null}
                       </span>
                       {entry.description ? (
-                        <span className="block truncate text-2xs font-normal text-muted-foreground max-sm:hidden">
+                        <span className="block truncate text-2xs font-normal text-muted-foreground">
                           {entry.description}
                         </span>
                       ) : null}
                     </span>
-                    {entry.active ? <CheckIcon className="size-3.5 shrink-0" /> : null}
                   </button>
                 ))}
               </div>

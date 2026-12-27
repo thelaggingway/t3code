@@ -1,22 +1,11 @@
-import { ChevronDownIcon, LayoutGridIcon } from "lucide-react";
+import { LayoutGridIcon, SlidersHorizontalIcon } from "lucide-react";
 
 import { cn } from "../lib/utils";
 import { useAnchor } from "./SidebarViews";
 import { SummitAppearanceMenu } from "./SummitAppearanceMenu";
-import { summitLayoutLabel } from "./summitLayouts";
 import { SummitViewsDirectory } from "./SummitViewsDirectory";
-import { useCustomWorkspaceStore } from "./workspaceStore";
 
-/** "Vista", or "Vista + Drift" when the sidebar and Home come from different designs. */
-export function useActiveLayoutLabel(): string {
-  const layout = useCustomWorkspaceStore((s) => s.summitLayout);
-  const home = useCustomWorkspaceStore((s) => s.summitHome);
-  return layout === home
-    ? summitLayoutLabel(layout)
-    : `${summitLayoutLabel(layout)} + ${summitLayoutLabel(home)}`;
-}
-
-/** Views and the layout switcher, for the top-right corner of every screen. */
+/** Views directory and compact appearance popover, for the top-right corner of every screen. */
 export function SummitTopControls({
   compact,
   className,
@@ -25,8 +14,7 @@ export function SummitTopControls({
   className?: string;
 }) {
   const views = useAnchor();
-  const layoutMenu = useAnchor();
-  const layoutLabel = useActiveLayoutLabel();
+  const appearanceMenu = useAnchor();
 
   return (
     <div
@@ -42,7 +30,7 @@ export function SummitTopControls({
         aria-expanded={views.anchor !== null}
         title="All views and pages"
         onClick={(event) => {
-          layoutMenu.close();
+          appearanceMenu.close();
           views.toggle(event.currentTarget);
         }}
         className={cn(
@@ -57,34 +45,28 @@ export function SummitTopControls({
       </button>
       <button
         type="button"
-        aria-label={`Layout: ${layoutLabel}`}
+        aria-label="Appearance"
         aria-haspopup="dialog"
-        aria-expanded={layoutMenu.anchor !== null}
-        title="Switch layout and appearance"
+        aria-expanded={appearanceMenu.anchor !== null}
+        title="Appearance & Stock UI toggle"
         onClick={(event) => {
           views.close();
-          layoutMenu.toggle(event.currentTarget);
+          appearanceMenu.toggle(event.currentTarget);
         }}
         className={cn(
           "inline-flex h-7.5 items-center gap-1.5 rounded-lg border px-2 font-medium transition-colors",
-          layoutMenu.anchor
+          appearanceMenu.anchor
             ? "border-(--summit-accent)/50 bg-(--summit-soft) text-(--summit-accent)"
             : "border-border bg-card text-foreground hover:border-(--summit-accent)/50",
         )}
       >
-        <span className="size-1.75 shrink-0 rounded-full bg-(--summit-accent)" />
-        {compact ? null : <span className="max-w-36 truncate">{layoutLabel}</span>}
-        <ChevronDownIcon
-          className={cn(
-            "size-3.5 shrink-0 text-muted-foreground transition-transform",
-            layoutMenu.anchor && "rotate-180",
-          )}
-        />
+        <SlidersHorizontalIcon className="size-3.5 text-muted-foreground" />
+        {compact ? null : <span>Display</span>}
       </button>
 
       {views.anchor ? <SummitViewsDirectory anchor={views.anchor} onClose={views.close} /> : null}
-      {layoutMenu.anchor ? (
-        <SummitAppearanceMenu anchor={layoutMenu.anchor} onClose={layoutMenu.close} />
+      {appearanceMenu.anchor ? (
+        <SummitAppearanceMenu anchor={appearanceMenu.anchor} onClose={appearanceMenu.close} />
       ) : null}
     </div>
   );

@@ -1,7 +1,15 @@
 import { useMemo, useState } from "react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { ArchiveIcon, CheckIcon, LayersIcon, SparklesIcon } from "lucide-react";
+import {
+  ArchiveIcon,
+  CheckIcon,
+  FolderKanbanIcon,
+  FolderPlusIcon,
+  LayersIcon,
+  SparklesIcon,
+  WorkflowIcon,
+} from "lucide-react";
 
 import { useThreadActions } from "../hooks/useThreadActions";
 import { cn } from "../lib/utils";
@@ -14,7 +22,7 @@ import {
 import { HomeLauncher } from "./HomeLauncher";
 import { NeedsYouCard } from "./NeedsYouCard";
 import { ThreadTable, UnderlineTabs, useOpenThread } from "./ThreadTable";
-import type { CustomThreadItem, HomeWindow, SummitLayout } from "./types";
+import type { CustomThreadItem, HomeWindow } from "./types";
 import { useCustomThreadsData } from "./useCustomThreadsData";
 import { useCustomWorkspaceStore } from "./workspaceStore";
 
@@ -39,72 +47,22 @@ function getGreeting(): string {
 }
 
 type HomeTab = "review" | "working" | "recent";
-
 const COLLAPSED_ROWS = 7;
 
-/** Lists that reach up over the scenery sit on a card, or the ridgelines run through the text. */
-const PANEL =
-  "rounded-2xl border border-border bg-card px-3 pt-1 pb-2 shadow-[0_10px_43px_rgb(15_47_119/8%)] sm:px-4";
-
-/**
- * What each design changes on Home. The parts are the same everywhere, so nothing is only reachable
- * from one design.
- */
-const HOME_DESIGN: Record<
-  SummitLayout,
-  { page: string; scene: string; header: string; panel?: string }
-> = {
-  ridge: { page: "max-w-[52rem]", scene: "h-[clamp(240px,40vh,380px)]", header: "text-center" },
-  vista: {
-    page: "max-w-[52rem] xl:max-w-[80rem]",
-    scene: "h-[clamp(240px,40vh,380px)]",
-    header: "text-center xl:text-left",
-    panel: PANEL,
-  },
-  traverse: { page: "max-w-[46rem]", scene: "h-[clamp(240px,40vh,380px)]", header: "text-center" },
-  drift: { page: "max-w-[56rem]", scene: "h-[clamp(240px,40vh,380px)]", header: "text-center" },
-  horizon: {
-    page: "max-w-[68rem]",
-    scene: "h-[clamp(300px,54vh,500px)]",
-    header: "text-center sm:text-left",
-    panel: PANEL,
-  },
-};
-
-/** A small ridge in the group's own colour, so a space is recognisable before it is read. */
-function SpaceRidge({ color }: { color: string }) {
-  return (
-    <svg
-      viewBox="0 0 160 44"
-      preserveAspectRatio="none"
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 bottom-0 h-9 w-full"
-      style={{ color }}
-    >
-      <path
-        d="M0 24 18 12l16 9 20-14 24 17 18-8 22 12 20-16 22 13v15H0z"
-        fill="currentColor"
-        opacity="0.13"
-      />
-      <path
-        d="M0 34l22-11 20 9 26-15 22 14 24-9 20 10 26-13v25H0z"
-        fill="currentColor"
-        opacity="0.24"
-      />
-    </svg>
-  );
-}
-
 export function CustomHomeView() {
-  const design = useCustomWorkspaceStore((s) => s.summitHome);
-  const { panel } = HOME_DESIGN[design];
   const openChat = useOpenThread();
   const { settleThread, archiveThread } = useThreadActions();
 
   const homeWindow = useCustomWorkspaceStore((s) => s.homeWindow);
   const setHomeWindow = useCustomWorkspaceStore((s) => s.setHomeWindow);
   const groups = useCustomWorkspaceStore((s) => s.groups);
+  const projectConfigs = useCustomWorkspaceStore((s) => s.projectConfigs);
+  const swarms = useCustomWorkspaceStore((s) => s.swarms);
   const openSpace = useCustomWorkspaceStore((s) => s.openSpace);
+  const openProjects = useCustomWorkspaceStore((s) => s.openProjects);
+  const openProjectCreateModal = useCustomWorkspaceStore((s) => s.openProjectCreateModal);
+  const openSwarm = useCustomWorkspaceStore((s) => s.openSwarm);
+  const openSwarmLaunchModal = useCustomWorkspaceStore((s) => s.openSwarmLaunchModal);
   const openGroupContextPicker = useCustomWorkspaceStore((s) => s.openGroupContextPicker);
 
   const { environments, allThreads, groupOfThread, effectiveParentByKey } = useCustomThreadsData();
@@ -116,6 +74,7 @@ export function CustomHomeView() {
   const [toast, setToast] = useState<string | null>(null);
 
   const groupMap = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups]);
+  const activeSwarms = useMemo(() => swarms.filter((s) => !s.archived), [swarms]);
 
   const nowMs = Date.now();
   const windowCutoffMs = homeWindow === "all" ? 0 : nowMs - HOME_WINDOW_MS[homeWindow];
@@ -250,191 +209,262 @@ export function CustomHomeView() {
 
   return (
     <div className="summit-surface relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background text-foreground">
-      <div
-        aria-hidden="true"
-        className={cn(
-          "summit-scene absolute inset-x-0 top-0 -z-1 [mask-image:linear-gradient(#000_62%,transparent)]",
-          HOME_DESIGN[design].scene,
-        )}
-      />
+      <div className="mx-auto w-full max-w-[54rem] px-4 pb-16 sm:px-8">
+        <header className="pt-[clamp(3rem,7vh,5.25rem)] pb-6 text-center">
+          <h1 className="summit-display text-[clamp(1.75rem,1.1rem+2vw,2.6rem)]">
+            What should we build?
+          </h1>
+          <p className="summit-num mt-2.5 text-sm text-balance text-muted-foreground">
+            {getGreeting()}. {summary}.
+          </p>
+        </header>
 
-      <div className={cn("mx-auto w-full px-4 pb-16 sm:px-8", HOME_DESIGN[design].page)}>
-        <div
-          className={cn(
-            design === "vista" &&
-              "xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] xl:items-start xl:gap-x-12",
-          )}
-        >
-          <div>
-            <header
-              className={cn(
-                "pb-7",
-                design === "horizon" ? "pt-[clamp(4rem,12vh,8rem)]" : "pt-[clamp(4rem,9vh,6.5rem)]",
-                HOME_DESIGN[design].header,
-              )}
+        <HomeLauncher environments={environments} projectCards={false} taskShortcuts={false} />
+
+        {toast ? (
+          <p role="status" className="mt-3 text-center text-xs font-medium text-(--summit-live)">
+            {toast}
+          </p>
+        ) : null}
+
+        {needsYouThreads.length > 0 ? (
+          <section className="mt-8">
+            <h2 className="mb-3 text-sm font-semibold">
+              Needs you{" "}
+              <span className="summit-num font-normal text-muted-foreground">
+                {needsYouThreads.length}
+              </span>
+            </h2>
+            <div className={cn("grid gap-3", needsYouThreads.length > 1 && "lg:grid-cols-2")}>
+              {needsYouThreads.map((t) => {
+                const gid = groupOfThread.get(t.key);
+                const grp = gid ? groupMap.get(gid) : null;
+                return (
+                  <NeedsYouCard
+                    key={t.key}
+                    thread={t}
+                    groupName={grp?.name ?? null}
+                    groupColor={grp?.color ?? null}
+                    onOpenChat={openChat}
+                  />
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
+
+        <section className="mt-8" aria-label="Threads">
+          <UnderlineTabs
+            label="Show threads"
+            value={tab}
+            options={[
+              { value: "review", label: "Ready for review", count: reviewThreads.length },
+              { value: "working", label: "Working", count: movingThreads.length },
+              { value: "recent", label: "All recent", count: recentThreads.length },
+            ]}
+            onChange={(next) => {
+              setTab(next);
+              setShowAllRows(false);
+            }}
+          >
+            <div
+              role="group"
+              aria-label="Time window"
+              className="hidden shrink-0 items-center gap-0.5 self-center text-xs sm:flex"
             >
-              <h1 className="summit-display text-[clamp(1.75rem,1.1rem+2vw,2.75rem)]">
-                What should we build?
-              </h1>
-              <p className="summit-num mt-3 text-sm text-balance text-foreground/75">
-                {getGreeting()}. {summary}.
-              </p>
-            </header>
-
-            <HomeLauncher
-              environments={environments}
-              projectCards={design === "drift"}
-              taskShortcuts={design === "traverse"}
-            />
-          </div>
-
-          <div className={cn(design === "vista" && "xl:pt-[clamp(1.75rem,6.5vh,4.25rem)]")}>
-            {toast ? (
-              <p
-                role="status"
-                className="mt-3 text-center text-xs font-medium text-(--summit-live)"
-              >
-                {toast}
-              </p>
-            ) : null}
-
-            {needsYouThreads.length > 0 ? (
-              <section className={cn("mt-9", panel, panel && "pt-3 pb-4")}>
-                <h2 className="mb-3 text-sm font-semibold">
-                  Needs you{" "}
-                  <span className="summit-num font-normal text-muted-foreground">
-                    {needsYouThreads.length}
-                  </span>
-                </h2>
-                <div className={cn("grid gap-3", needsYouThreads.length > 1 && "lg:grid-cols-2")}>
-                  {needsYouThreads.map((t) => {
-                    const gid = groupOfThread.get(t.key);
-                    const grp = gid ? groupMap.get(gid) : null;
-                    return (
-                      <NeedsYouCard
-                        key={t.key}
-                        thread={t}
-                        groupName={grp?.name ?? null}
-                        groupColor={grp?.color ?? null}
-                        onOpenChat={openChat}
-                      />
-                    );
-                  })}
-                </div>
-              </section>
-            ) : null}
-
-            <section className={cn("mt-9", panel)} aria-label="Threads">
-              <UnderlineTabs
-                label="Show threads"
-                value={tab}
-                options={[
-                  { value: "review", label: "Ready for review", count: reviewThreads.length },
-                  { value: "working", label: "Working", count: movingThreads.length },
-                  { value: "recent", label: "All recent", count: recentThreads.length },
-                ]}
-                onChange={(next) => {
-                  setTab(next);
-                  setShowAllRows(false);
-                }}
-              >
-                <div
-                  role="group"
-                  aria-label="Time window"
-                  className="hidden shrink-0 items-center gap-0.5 self-center text-xs sm:flex"
-                >
-                  {HOME_WINDOWS.map((w) => (
-                    <button
-                      key={w.value}
-                      type="button"
-                      aria-pressed={homeWindow === w.value}
-                      onClick={() => setHomeWindow(w.value)}
-                      className={cn(
-                        "summit-num rounded-md px-2 py-1 transition-colors",
-                        homeWindow === w.value
-                          ? "bg-(--summit-soft) font-semibold text-(--summit-accent)"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {w.label}
-                    </button>
-                  ))}
-                </div>
-              </UnderlineTabs>
-              {/* On phones the tabs need the whole row, so the window moves below them. */}
-              <div
-                role="group"
-                aria-label="Time window"
-                className="flex gap-1 pt-2 text-xs sm:hidden"
-              >
-                {HOME_WINDOWS.map((w) => (
-                  <button
-                    key={w.value}
-                    type="button"
-                    aria-pressed={homeWindow === w.value}
-                    onClick={() => setHomeWindow(w.value)}
-                    className={cn(
-                      "summit-num h-9 flex-1 rounded-lg",
-                      homeWindow === w.value
-                        ? "bg-(--summit-soft) font-semibold text-(--summit-accent)"
-                        : "text-muted-foreground",
-                    )}
-                  >
-                    {w.label}
-                  </button>
-                ))}
-              </div>
-
-              {rows.length === 0 ? (
-                <p className="px-2 py-5 text-sm text-muted-foreground">{emptyText[tab]}</p>
-              ) : (
-                <ThreadTable
-                  threads={visibleRows}
-                  showMachine={environments.length > 1}
-                  onOpen={openChat}
-                  renderActions={(t) =>
-                    t.status !== "idle" ? null : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void quickSettle(t)}
-                          aria-label={`Settle ${t.title}`}
-                          title="Settle: done, keep it out of the way"
-                          className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-(--summit-soft) hover:text-(--summit-accent) max-sm:size-10"
-                        >
-                          <CheckIcon className="size-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void quickArchive(t)}
-                          aria-label={`Archive ${t.title}`}
-                          title="Archive"
-                          className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-sm:size-10"
-                        >
-                          <ArchiveIcon className="size-4" />
-                        </button>
-                      </>
-                    )
-                  }
-                />
-              )}
-              {rows.length > COLLAPSED_ROWS ? (
+              {HOME_WINDOWS.map((w) => (
                 <button
+                  key={w.value}
                   type="button"
-                  onClick={() => setShowAllRows((v) => !v)}
-                  className="mt-1 rounded-md px-2 py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-(--summit-accent)"
+                  aria-pressed={homeWindow === w.value}
+                  onClick={() => setHomeWindow(w.value)}
+                  className={cn(
+                    "summit-num rounded-md px-2 py-1 transition-colors",
+                    homeWindow === w.value
+                      ? "bg-(--summit-soft) font-semibold text-(--summit-accent)"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
                 >
-                  {showAllRows ? "Show fewer" : `Show ${rows.length - COLLAPSED_ROWS} more`}
+                  {w.label}
                 </button>
-              ) : null}
-            </section>
+              ))}
+            </div>
+          </UnderlineTabs>
+
+          <div role="group" aria-label="Time window" className="flex gap-1 pt-2 text-xs sm:hidden">
+            {HOME_WINDOWS.map((w) => (
+              <button
+                key={w.value}
+                type="button"
+                aria-pressed={homeWindow === w.value}
+                onClick={() => setHomeWindow(w.value)}
+                className={cn(
+                  "summit-num h-9 flex-1 rounded-lg",
+                  homeWindow === w.value
+                    ? "bg-(--summit-soft) font-semibold text-(--summit-accent)"
+                    : "text-muted-foreground",
+                )}
+              >
+                {w.label}
+              </button>
+            ))}
           </div>
-        </div>
+
+          {rows.length === 0 ? (
+            <p className="px-2 py-5 text-sm text-muted-foreground">{emptyText[tab]}</p>
+          ) : (
+            <ThreadTable
+              threads={visibleRows}
+              showMachine={environments.length > 1}
+              onOpen={openChat}
+              renderActions={(t) =>
+                t.status !== "idle" ? null : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void quickSettle(t)}
+                      aria-label={`Settle ${t.title}`}
+                      title="Settle: done, keep it out of the way"
+                      className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-(--summit-soft) hover:text-(--summit-accent) max-sm:size-10"
+                    >
+                      <CheckIcon className="size-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void quickArchive(t)}
+                      aria-label={`Archive ${t.title}`}
+                      title="Archive"
+                      className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-sm:size-10"
+                    >
+                      <ArchiveIcon className="size-4" />
+                    </button>
+                  </>
+                )
+              }
+            />
+          )}
+          {rows.length > COLLAPSED_ROWS ? (
+            <button
+              type="button"
+              onClick={() => setShowAllRows((v) => !v)}
+              className="mt-1 rounded-md px-2 py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-(--summit-accent)"
+            >
+              {showAllRows ? "Show fewer" : `Show ${rows.length - COLLAPSED_ROWS} more`}
+            </button>
+          ) : null}
+        </section>
+
+        {/* Projects & Swarms quick access */}
+        <section className="mt-8">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold">Projects</h2>
+            <div className="flex items-center gap-3 text-xs font-medium text-muted-foreground">
+              <button
+                type="button"
+                onClick={() => openProjects(null)}
+                className="transition-colors hover:text-(--summit-accent)"
+              >
+                Open hub
+              </button>
+              <button
+                type="button"
+                onClick={() => openProjectCreateModal()}
+                className="inline-flex items-center gap-1.5 text-(--summit-accent) transition-colors hover:opacity-85"
+              >
+                <FolderPlusIcon className="size-3.5" />
+                New project
+              </button>
+            </div>
+          </div>
+
+          {projectConfigs.length === 0 ? (
+            <button
+              type="button"
+              onClick={() => openProjectCreateModal()}
+              className="flex w-full items-center justify-between gap-3 rounded-xl border border-dashed border-border bg-card/50 px-4 py-3 text-left transition-colors hover:border-(--summit-accent)/55"
+            >
+              <span className="flex items-center gap-2.5 text-sm">
+                <FolderKanbanIcon className="size-4 text-emerald-500" />
+                <span>
+                  <strong className="font-semibold">Create your first Project Workspace</strong>
+                  <span className="block text-xs text-muted-foreground">
+                    Clone repos into ~/Project Workspace and launch threads on Silver Falcon or
+                    InstaBox Ambassador.
+                  </span>
+                </span>
+              </span>
+              <span className="shrink-0 rounded-lg bg-(--summit-soft) px-2.5 py-1 text-xs font-semibold text-(--summit-accent)">
+                + New
+              </span>
+            </button>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 md:grid-cols-3">
+              {projectConfigs.slice(0, 6).map((proj) => (
+                <button
+                  key={proj.slug}
+                  type="button"
+                  onClick={() => openProjects(proj.slug)}
+                  className="flex flex-col justify-between rounded-[13px] border border-border bg-card px-3.5 py-3 text-left transition-[border-color,box-shadow] hover:border-(--summit-accent)/55 hover:shadow-[0_4px_16px_rgb(15_47_119/8%)]"
+                >
+                  <span className="flex items-center gap-2 text-sm font-semibold">
+                    <span
+                      className="size-2.5 shrink-0 rounded-[3px]"
+                      style={{ backgroundColor: proj.color }}
+                    />
+                    <span className="truncate">{proj.name}</span>
+                  </span>
+                  <span className="mt-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span className="truncate">
+                      {proj.repos.length} repo{proj.repos.length === 1 ? "" : "s"}
+                    </span>
+                    <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-3xs font-medium">
+                      {proj.defaultTarget === "instabox" ? "InstaBox" : "Silver Falcon"}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {activeSwarms.length > 0 ? (
+          <section className="mt-8">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h2 className="text-sm font-semibold">Swarm Spaces</h2>
+              <button
+                type="button"
+                onClick={() => openSwarmLaunchModal()}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-500 transition-colors hover:opacity-85"
+              >
+                <WorkflowIcon className="size-3.5" />
+                New swarm
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 md:grid-cols-3">
+              {activeSwarms.slice(0, 6).map((room) => (
+                <button
+                  key={room.id}
+                  type="button"
+                  onClick={() => openSwarm(room.id)}
+                  className="rounded-[13px] border border-border bg-card px-3.5 py-3 text-left transition-[border-color,box-shadow] hover:border-sky-500/55"
+                >
+                  <span className="flex items-center gap-2 text-sm font-semibold">
+                    <WorkflowIcon className="size-3.5 shrink-0 text-sky-500" />
+                    <span className="truncate">{room.title}</span>
+                  </span>
+                  <span className="mt-1 block truncate text-xs text-muted-foreground">
+                    {room.projectName} · {room.workerLanes.filter((l) => l.enabled).length} profiles
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
         {spaceStats.length > 0 ? (
-          <section className="mt-9">
+          <section className="mt-8">
             <div className="mb-3 flex items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold">Spaces</h2>
+              <h2 className="text-sm font-semibold">Group Spaces</h2>
               <div className="flex items-center gap-3 text-xs font-medium text-muted-foreground">
                 {spaceStats.length > visibleSpaces.length || showAllSpaces ? (
                   <button
@@ -462,17 +492,16 @@ export function CustomHomeView() {
                   key={s.group.id}
                   type="button"
                   onClick={() => openSpace(s.group.id)}
-                  className="relative h-22 overflow-hidden rounded-[13px] border border-border bg-card px-3.5 py-3 text-left transition-[border-color,box-shadow] hover:border-(--summit-accent)/55 hover:shadow-[0_4px_16px_rgb(15_47_119/8%)]"
+                  className="rounded-[13px] border border-border bg-card px-3.5 py-3 text-left transition-[border-color,box-shadow] hover:border-(--summit-accent)/55 hover:shadow-[0_4px_16px_rgb(15_47_119/8%)]"
                 >
-                  <SpaceRidge color={s.group.color} />
-                  <span className="relative flex items-center gap-2 text-sm font-semibold">
+                  <span className="flex items-center gap-2 text-sm font-semibold">
                     <span
                       className="size-2.5 shrink-0 rounded-[3px]"
                       style={{ backgroundColor: s.group.color }}
                     />
                     <span className="truncate">{s.group.name}</span>
                   </span>
-                  <span className="summit-num relative mt-0.5 block text-xs text-muted-foreground">
+                  <span className="summit-num mt-1 block text-xs text-muted-foreground">
                     {s.needsCount > 0 ? (
                       <span className="font-medium text-(--summit-wait)">
                         {s.needsCount} need you,{" "}
@@ -489,7 +518,7 @@ export function CustomHomeView() {
         ) : null}
 
         {staleIdleThreads.length > 0 ? (
-          <div className="summit-num mt-9 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted px-4 py-3 text-[0.8125rem]">
+          <div className="summit-num mt-8 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted px-4 py-3 text-[0.8125rem]">
             <span className="flex items-center gap-2.5 text-muted-foreground">
               <SparklesIcon className="size-4 shrink-0" />
               <span>

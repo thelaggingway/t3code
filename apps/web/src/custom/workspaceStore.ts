@@ -2,14 +2,6 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import {
-  DEFAULT_COUNCIL_PRESETS,
-  normalizeCouncilPresets,
-  normalizeCouncilRooms,
-  type CouncilContextRef,
-  type CouncilPreset,
-  type CouncilRoom,
-} from "./councilEngine";
-import {
   clampLaneCap,
   DEFAULT_SWARM_PRESETS,
   normalizeSharedLaneLimits,
@@ -26,7 +18,7 @@ import {
   INITIAL_THREAD_LABELS,
   createInitialDemoThreads,
 } from "./demoData";
-import { cloneCustomFilters, DEFAULT_CUSTOM_FILTERS, normalizeFilters } from "./filterUtils";
+import { DEFAULT_CUSTOM_FILTERS, normalizeFilters } from "./filterUtils";
 import type {
   CustomGroup,
   CustomLabel,
@@ -37,11 +29,10 @@ import type {
   CustomThreadLink,
   CustomThreadLinkKind,
   CustomThreadStatus,
-  FeedPresetTab,
   HomeWindow,
+  ProjectWorkspaceConfig,
   SavedFilterLens,
   SummitDensity,
-  SummitLayout,
 } from "./types";
 
 const GROUP_COLORS = ["#0284c7", "#7c3aed", "#059669", "#d97706", "#e11d48", "#0d9488"];
@@ -71,10 +62,7 @@ const INITIAL_LENSES: SavedFilterLens[] = [
   },
 ];
 
-const INITIAL_GROUP_NOTES: Record<string, string> = {
-  "grp-custom-frontend":
-    "Lucky Fox = read-only research; deploy hook from Omarchy. Target nightly tag: v0.1.16-nightly.20261209.5980.",
-};
+const INITIAL_GROUP_NOTES: Record<string, string> = {};
 
 export interface FavoriteModelPreset {
   alias?: string;
@@ -82,45 +70,84 @@ export interface FavoriteModelPreset {
   effortHint?: string;
 }
 
-const SUMMIT_LAYOUTS: readonly SummitLayout[] = ["ridge", "vista", "traverse", "drift", "horizon"];
-
-function readSummitLayout(value: unknown, fallback: SummitLayout): SummitLayout {
-  return SUMMIT_LAYOUTS.find((layout) => layout === value) ?? fallback;
+function normalizeProjectConfigs(value: unknown): ProjectWorkspaceConfig[] {
+  if (!Array.isArray(value)) return [];
+  const out: ProjectWorkspaceConfig[] = [];
+  const seen = new Set<string>();
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object") continue;
+    const obj = raw as Partial<ProjectWorkspaceConfig>;
+    const slug = typeof obj.slug === "string" ? obj.slug.trim() : "";
+    const name = typeof obj.name === "string" ? obj.name.trim() : "";
+    const rootPath = typeof obj.rootPath === "string" ? obj.rootPath.trim() : "";
+    if (!slug || !name || !rootPath || seen.has(slug)) continue;
+    seen.add(slug);
+    out.push({
+      slug,
+      name,
+      icon: typeof obj.icon === "string" && obj.icon ? obj.icon : "folder",
+      color: typeof obj.color === "string" && obj.color ? obj.color : "#059669",
+      rootPath,
+      hostProjectId: typeof obj.hostProjectId === "string" ? obj.hostProjectId : null,
+      sentinelProjectName:
+        typeof obj.sentinelProjectName === "string" ? obj.sentinelProjectName : null,
+      defaultTarget: obj.defaultTarget === "instabox" ? "instabox" : "host",
+      defaultVmSize:
+        obj.defaultVmSize === "2cpu-4gb" ||
+        obj.defaultVmSize === "4cpu-8gb" ||
+        obj.defaultVmSize === "8cpu-16gb" ||
+        obj.defaultVmSize === "16cpu-32gb"
+          ? obj.defaultVmSize
+          : "4cpu-8gb",
+      ...(typeof obj.defaultLeadAlias === "string" && obj.defaultLeadAlias.trim()
+        ? { defaultLeadAlias: obj.defaultLeadAlias.trim() }
+        : {}),
+      ...(typeof obj.defaultWorkerAlias === "string" && obj.defaultWorkerAlias.trim()
+        ? { defaultWorkerAlias: obj.defaultWorkerAlias.trim() }
+        : {}),
+      instructions: typeof obj.instructions === "string" ? obj.instructions.slice(0, 32_000) : "",
+      goal: typeof obj.goal === "string" ? obj.goal.slice(0, 2_000) : "",
+      knowledgeRefs: Array.isArray(obj.knowledgeRefs)
+        ? obj.knowledgeRefs.filter((r): r is string => typeof r === "string" && r.trim().length > 0)
+        : [],
+      repos: Array.isArray(obj.repos)
+        ? obj.repos
+            .filter(
+              (r): r is { repo: string; dirName: string; branch?: string } =>
+                Boolean(r && typeof r.repo === "string" && typeof r.dirName === "string"),
+            )
+            .map((r) => ({
+              repo: r.repo.trim(),
+              dirName: r.dirName.trim(),
+              ...(typeof r.branch === "string" && r.branch.trim()
+                ? { branch: r.branch.trim() }
+                : {}),
+            }))
+        : [],
+      createdAtMs: typeof obj.createdAtMs === "number" ? obj.createdAtMs : Date.now(),
+      updatedAtMs: typeof obj.updatedAtMs === "number" ? obj.updatedAtMs : Date.now(),
+    });
+  }
+  return out;
 }
 
 interface CustomWorkspaceState {
   sidebarMode: CustomSidebarMode;
-  // Appearance belongs to this device, so useWorkspaceSync leaves these fields out.
-  summitLayout: SummitLayout;
-  /** The Home page's design. It follows summitLayout until the two are mixed. */
-  summitHome: SummitLayout;
   summitDensity: SummitDensity;
-  summitScenery: boolean;
-  moreViewsOpen: boolean;
   demoMode: boolean;
   filtersExpanded: boolean;
   zenMode: boolean;
   customModelPickerEnabled: boolean;
   favoritePresets: Record<string, FavoriteModelPreset>;
   activeSurface: CustomSurface;
-  returnToCanvasAvailable: boolean;
   homeWindow: HomeWindow;
-  feedTab: FeedPresetTab;
-  feedFilters: CustomSidebarFilters;
-  feedSavedLenses: SavedFilterLens[];
-  canvasFilters: CustomSidebarFilters;
-  canvasSavedLenses: SavedFilterLens[];
-  canvasSyncSidebarFilters: boolean;
   groupContextPickerOpen: boolean;
   groupContextPickerGroupId: string | null;
-  councilLaunchModalOpen: boolean;
-  councilLaunchGroupId: string | null;
-  councilLaunchContextRefs: CouncilContextRef[];
-  councilLaunchGroupNote: string | null;
-  councilPresets: CouncilPreset[];
-  councils: CouncilRoom[];
+  projectCreateModalOpen: boolean;
+  projectConfigs: ProjectWorkspaceConfig[];
   swarmLaunchModalOpen: boolean;
   swarmLaunchGroupId: string | null;
+  swarmLaunchProjectSlug: string | null;
   swarmLaunchContextRefs: SwarmContextRef[];
   swarmLaunchGroupNote: string | null;
   swarmPresets: SwarmPreset[];
@@ -148,13 +175,7 @@ interface CustomWorkspaceState {
   demoThreads: CustomThreadItem[];
 
   setSidebarMode: (mode: CustomSidebarMode) => void;
-  /** Picks one design for both the sidebar and Home. */
-  setSummitLayout: (layout: SummitLayout) => void;
-  setSummitSidebar: (layout: SummitLayout) => void;
-  setSummitHome: (layout: SummitLayout) => void;
   setSummitDensity: (density: SummitDensity) => void;
-  setSummitScenery: (enabled: boolean) => void;
-  setMoreViewsOpen: (open: boolean) => void;
   setDemoMode: (enabled: boolean) => void;
   setFiltersExpanded: (expanded: boolean) => void;
   setZenMode: (enabled: boolean) => void;
@@ -162,29 +183,17 @@ interface CustomWorkspaceState {
   setFavoritePreset: (modelKey: string, patch: FavoriteModelPreset | null) => void;
   setActiveSurface: (surface: CustomSurface) => void;
   openHome: () => void;
-  openFeed: () => void;
-  openCanvas: () => void;
-  openAmp: (threadId?: string | null) => void;
-  openCapy: (threadId?: string | null) => void;
-  openHoplite: (threadId?: string | null) => void;
+  openProjects: (projectSlug?: string | null) => void;
+  openProjectCreateModal: () => void;
+  closeProjectCreateModal: () => void;
+  upsertProjectConfig: (config: ProjectWorkspaceConfig) => void;
+  deleteProjectConfig: (slug: string) => void;
   openSpace: (groupId: string) => void;
-  openCouncil: (councilId?: string | null) => void;
-  openCouncilLaunchModal: (opts?: {
-    groupId?: string | null;
-    contextRefs?: CouncilContextRef[];
-    groupNote?: string | null;
-  }) => void;
-  closeCouncilLaunchModal: () => void;
-  saveCouncilPreset: (preset: CouncilPreset) => void;
-  deleteCouncilPreset: (presetId: string) => void;
-  createCouncilRoom: (room: CouncilRoom) => void;
-  updateCouncilRoom: (councilId: string, updater: (room: CouncilRoom) => CouncilRoom) => void;
-  archiveCouncilRoom: (councilId: string, archived?: boolean) => void;
-  deleteCouncilRoom: (councilId: string) => void;
   openSwarm: (swarmId?: string | null) => void;
   openSwarmOverview: () => void;
   openSwarmLaunchModal: (opts?: {
     groupId?: string | null;
+    projectSlug?: string | null;
     contextRefs?: SwarmContextRef[];
     groupNote?: string | null;
   }) => void;
@@ -197,38 +206,7 @@ interface CustomWorkspaceState {
   archiveSwarmRoom: (swarmId: string, archived?: boolean) => void;
   deleteSwarmRoom: (swarmId: string) => void;
   closeSurface: () => void;
-  setReturnToCanvasAvailable: (available: boolean) => void;
   setHomeWindow: (window: HomeWindow) => void;
-  setFeedTab: (tab: FeedPresetTab) => void;
-  setFeedFilter: <K extends keyof CustomSidebarFilters>(
-    key: K,
-    value: CustomSidebarFilters[K],
-  ) => void;
-  toggleFeedArrayFilter: (
-    key: "environmentIds" | "projectIds" | "groupIds" | "labelIds",
-    id: string,
-  ) => void;
-  toggleFeedStatusFilter: (status: CustomThreadStatus) => void;
-  setFeedCustomHours: (raw: string) => void;
-  resetFeedFilters: () => void;
-  saveCurrentAsFeedLens: (name: string) => void;
-  applyFeedLens: (lensId: string) => void;
-  deleteFeedLens: (lensId: string) => void;
-  setCanvasFilter: <K extends keyof CustomSidebarFilters>(
-    key: K,
-    value: CustomSidebarFilters[K],
-  ) => void;
-  toggleCanvasArrayFilter: (
-    key: "environmentIds" | "projectIds" | "groupIds" | "labelIds",
-    id: string,
-  ) => void;
-  toggleCanvasStatusFilter: (status: CustomThreadStatus) => void;
-  setCanvasCustomHours: (raw: string) => void;
-  resetCanvasFilters: () => void;
-  saveCurrentAsCanvasLens: (name: string) => void;
-  applyCanvasLens: (lensId: string) => void;
-  deleteCanvasLens: (lensId: string) => void;
-  setCanvasSyncSidebarFilters: (sync: boolean) => void;
   openGroupContextPicker: (groupId?: string | null) => void;
   closeGroupContextPicker: () => void;
   setPendingNewGroup: (groupId: string | null, attachContext?: boolean) => void;
@@ -306,35 +284,21 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
   persist(
     (set, get) => ({
       sidebarMode: "groups",
-      summitLayout: "ridge",
-      summitHome: "ridge",
       summitDensity: "comfortable",
-      summitScenery: true,
-      moreViewsOpen: false,
       demoMode: false,
       filtersExpanded: false,
       zenMode: false,
       customModelPickerEnabled: true,
       favoritePresets: {},
       activeSurface: { kind: "chat" },
-      returnToCanvasAvailable: false,
       homeWindow: "24h",
-      feedTab: "forYou",
-      feedFilters: { ...DEFAULT_FILTERS, timeWindow: "24h" },
-      feedSavedLenses: [],
-      canvasFilters: { ...DEFAULT_FILTERS, timeWindow: "24h" },
-      canvasSavedLenses: [],
-      canvasSyncSidebarFilters: false,
       groupContextPickerOpen: false,
       groupContextPickerGroupId: null,
-      councilLaunchModalOpen: false,
-      councilLaunchGroupId: null,
-      councilLaunchContextRefs: [],
-      councilLaunchGroupNote: null,
-      councilPresets: DEFAULT_COUNCIL_PRESETS,
-      councils: [],
+      projectCreateModalOpen: false,
+      projectConfigs: [],
       swarmLaunchModalOpen: false,
       swarmLaunchGroupId: null,
+      swarmLaunchProjectSlug: null,
       swarmLaunchContextRefs: [],
       swarmLaunchGroupNote: null,
       swarmPresets: DEFAULT_SWARM_PRESETS,
@@ -362,12 +326,7 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
       demoThreads: createInitialDemoThreads(),
 
       setSidebarMode: (sidebarMode) => set({ sidebarMode }),
-      setSummitLayout: (layout) => set({ summitLayout: layout, summitHome: layout }),
-      setSummitSidebar: (summitLayout) => set({ summitLayout }),
-      setSummitHome: (summitHome) => set({ summitHome }),
       setSummitDensity: (summitDensity) => set({ summitDensity }),
-      setSummitScenery: (summitScenery) => set({ summitScenery }),
-      setMoreViewsOpen: (moreViewsOpen) => set({ moreViewsOpen }),
       setDemoMode: (demoMode) => set({ demoMode }),
       setFiltersExpanded: (filtersExpanded) => set({ filtersExpanded }),
       setZenMode: (zenMode) => set({ zenMode }),
@@ -466,113 +425,28 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
       setPendingNewChildParentKey: (pendingNewChildParentKey) =>
         set({ pendingNewChildParentKey }),
       setActiveSurface: (activeSurface) => set({ activeSurface }),
-      openHome: () =>
-        set({
-          activeSurface: { kind: "home" },
-          returnToCanvasAvailable: false,
-        }),
-      openFeed: () =>
-        set({
-          activeSurface: { kind: "feed" },
-          returnToCanvasAvailable: false,
-        }),
-      openCanvas: () =>
-        set({
-          activeSurface: { kind: "canvas" },
-          returnToCanvasAvailable: false,
-        }),
-      openAmp: (threadId = null) =>
-        set({
-          activeSurface: { kind: "amp", threadId },
-          returnToCanvasAvailable: false,
-        }),
-      openCapy: (threadId = null) =>
-        set({
-          activeSurface: { kind: "capy", threadId },
-          returnToCanvasAvailable: false,
-        }),
-      openHoplite: (threadId = null) =>
-        set({
-          activeSurface: { kind: "hoplite", threadId },
-          returnToCanvasAvailable: false,
-        }),
-      openSpace: (groupId) =>
-        set({
-          activeSurface: { kind: "space", groupId },
-          returnToCanvasAvailable: false,
-        }),
-      openCouncil: (councilId = null) =>
+      openHome: () => set({ activeSurface: { kind: "home" } }),
+      openProjects: (projectSlug = null) =>
+        set({ activeSurface: { kind: "projects", projectSlug } }),
+      openProjectCreateModal: () => set({ projectCreateModalOpen: true }),
+      closeProjectCreateModal: () => set({ projectCreateModalOpen: false }),
+      upsertProjectConfig: (config) =>
         set((state) => {
-          const resolvedId =
-            councilId ??
-            state.councils.find((c) => !c.archived)?.id ??
-            state.councils[0]?.id ??
-            null;
-          return {
-            activeSurface: { kind: "council", councilId: resolvedId },
-            returnToCanvasAvailable: false,
-          };
+          const exists = state.projectConfigs.some((p) => p.slug === config.slug);
+          const next = exists
+            ? state.projectConfigs.map((p) => (p.slug === config.slug ? config : p))
+            : [config, ...state.projectConfigs];
+          return { projectConfigs: next };
         }),
-      openCouncilLaunchModal: (opts) =>
-        set({
-          councilLaunchModalOpen: true,
-          councilLaunchGroupId: opts?.groupId ?? null,
-          councilLaunchContextRefs: opts?.contextRefs ?? [],
-          councilLaunchGroupNote: opts?.groupNote ?? null,
-        }),
-      closeCouncilLaunchModal: () =>
-        set({
-          councilLaunchModalOpen: false,
-          councilLaunchGroupId: null,
-          councilLaunchContextRefs: [],
-          councilLaunchGroupNote: null,
-        }),
-      saveCouncilPreset: (preset) =>
-        set((state) => {
-          const exists = state.councilPresets.some((p) => p.id === preset.id);
-          return {
-            councilPresets: exists
-              ? state.councilPresets.map((p) => (p.id === preset.id ? preset : p))
-              : [...state.councilPresets, preset],
-          };
-        }),
-      deleteCouncilPreset: (presetId) =>
-        set((state) => {
-          const remaining = state.councilPresets.filter((p) => p.id !== presetId);
-          return {
-            councilPresets: remaining.length > 0 ? remaining : DEFAULT_COUNCIL_PRESETS,
-          };
-        }),
-      createCouncilRoom: (room) =>
-        set((state) => {
-          const nextGroups = room.groupId
-            ? state.groups.map((g) => {
-                if (g.id !== room.groupId) return g;
-                const keys = new Set(g.memberThreadKeys);
-                for (const seat of room.seats) keys.add(seat.threadKey);
-                return { ...g, memberThreadKeys: [...keys] };
-              })
-            : state.groups;
-          return {
-            councils: [room, ...state.councils.filter((c) => c.id !== room.id)],
-            groups: nextGroups,
-            activeSurface: { kind: "council", councilId: room.id },
-            councilLaunchModalOpen: false,
-            councilLaunchGroupId: null,
-            councilLaunchContextRefs: [],
-            councilLaunchGroupNote: null,
-          };
-        }),
-      updateCouncilRoom: (councilId, updater) =>
+      deleteProjectConfig: (slug) =>
         set((state) => ({
-          councils: state.councils.map((c) => (c.id === councilId ? updater(c) : c)),
+          projectConfigs: state.projectConfigs.filter((p) => p.slug !== slug),
+          activeSurface:
+            state.activeSurface.kind === "projects" && state.activeSurface.projectSlug === slug
+              ? { kind: "projects", projectSlug: null }
+              : state.activeSurface,
         })),
-      archiveCouncilRoom: (councilId, archived = true) =>
-        set((state) => ({
-          councils: state.councils.map((c) =>
-            c.id === councilId ? { ...c, archived, updatedAtMs: Date.now() } : c,
-          ),
-        })),
+      openSpace: (groupId) => set({ activeSurface: { kind: "space", groupId } }),
       openSwarm: (swarmId) =>
         set((state) => {
           const resolvedId =
@@ -581,20 +455,14 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
               : swarmId !== undefined
                 ? swarmId
                 : (state.swarms.find((s) => !s.archived)?.id ?? null);
-          return {
-            activeSurface: { kind: "swarm", swarmId: resolvedId },
-            returnToCanvasAvailable: false,
-          };
+          return { activeSurface: { kind: "swarm", swarmId: resolvedId } };
         }),
-      openSwarmOverview: () =>
-        set({
-          activeSurface: { kind: "swarm", swarmId: null },
-          returnToCanvasAvailable: false,
-        }),
+      openSwarmOverview: () => set({ activeSurface: { kind: "swarm", swarmId: null } }),
       openSwarmLaunchModal: (opts) =>
         set({
           swarmLaunchModalOpen: true,
           swarmLaunchGroupId: opts?.groupId ?? null,
+          swarmLaunchProjectSlug: opts?.projectSlug ?? null,
           swarmLaunchContextRefs: opts?.contextRefs ?? [],
           swarmLaunchGroupNote: opts?.groupNote ?? null,
         }),
@@ -602,6 +470,7 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
         set({
           swarmLaunchModalOpen: false,
           swarmLaunchGroupId: null,
+          swarmLaunchProjectSlug: null,
           swarmLaunchContextRefs: [],
           swarmLaunchGroupNote: null,
         }),
@@ -644,6 +513,7 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
             activeSurface: { kind: "swarm", swarmId: room.id },
             swarmLaunchModalOpen: false,
             swarmLaunchGroupId: null,
+            swarmLaunchProjectSlug: null,
             swarmLaunchContextRefs: [],
             swarmLaunchGroupNote: null,
           };
@@ -670,163 +540,8 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
             activeSurface: nextSurface,
           };
         }),
-      deleteCouncilRoom: (councilId) =>
-        set((state) => {
-          const next = state.councils.filter((c) => c.id !== councilId);
-          const nextSurface =
-            state.activeSurface.kind === "council" && state.activeSurface.councilId === councilId
-              ? ({ kind: "council", councilId: next.find((c) => !c.archived)?.id ?? null } satisfies CustomSurface)
-              : state.activeSurface;
-          return {
-            councils: next,
-            activeSurface: nextSurface,
-          };
-        }),
       closeSurface: () => set({ activeSurface: { kind: "chat" } }),
-      setReturnToCanvasAvailable: (returnToCanvasAvailable) => set({ returnToCanvasAvailable }),
       setHomeWindow: (homeWindow) => set({ homeWindow }),
-      setFeedTab: (feedTab) => set({ feedTab }),
-      setFeedFilter: (key, value) =>
-        set((state) => ({
-          feedFilters: { ...state.feedFilters, [key]: value },
-        })),
-      toggleFeedArrayFilter: (key, id) =>
-        set((state) => {
-          const cur = state.feedFilters[key];
-          const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
-          return {
-            feedFilters: { ...state.feedFilters, [key]: next },
-          };
-        }),
-      toggleFeedStatusFilter: (status) =>
-        set((state) => {
-          const cur = state.feedFilters.statuses;
-          const next = cur.includes(status) ? cur.filter((s) => s !== status) : [...cur, status];
-          return {
-            feedFilters: { ...state.feedFilters, statuses: next },
-          };
-        }),
-      setFeedCustomHours: (raw) =>
-        set((state) => ({
-          feedFilters: {
-            ...state.feedFilters,
-            customHours: raw,
-            timeWindow: raw.trim() ? "custom" : state.feedFilters.timeWindow === "custom" ? "24h" : state.feedFilters.timeWindow,
-          },
-        })),
-      resetFeedFilters: () =>
-        set({ feedFilters: { ...DEFAULT_FILTERS, timeWindow: "24h" } }),
-      saveCurrentAsFeedLens: (name) => {
-        const trimmed = name.trim();
-        if (!trimmed) return;
-        const id = `feed-lens-${Date.now().toString(36)}`;
-        set((state) => ({
-          feedSavedLenses: [
-            ...state.feedSavedLenses,
-            { id, name: trimmed, filters: { ...state.feedFilters } },
-          ],
-        }));
-      },
-      applyFeedLens: (lensId) => {
-        const lens = get().feedSavedLenses.find((l) => l.id === lensId);
-        if (!lens) return;
-        set({ feedFilters: normalizeFilters(lens.filters), feedTab: "all" });
-      },
-      deleteFeedLens: (lensId) =>
-        set((state) => ({
-          feedSavedLenses: state.feedSavedLenses.filter((l) => l.id !== lensId),
-        })),
-      setCanvasFilter: (key, value) =>
-        set((state) => {
-          const base = state.canvasSyncSidebarFilters
-            ? cloneCustomFilters(state.filters)
-            : state.canvasFilters;
-          return {
-            canvasSyncSidebarFilters: false,
-            canvasFilters: { ...base, [key]: value },
-          };
-        }),
-      toggleCanvasArrayFilter: (key, id) =>
-        set((state) => {
-          const base = state.canvasSyncSidebarFilters
-            ? cloneCustomFilters(state.filters)
-            : state.canvasFilters;
-          const cur = base[key];
-          const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
-          return {
-            canvasSyncSidebarFilters: false,
-            canvasFilters: { ...base, [key]: next },
-          };
-        }),
-      toggleCanvasStatusFilter: (status) =>
-        set((state) => {
-          const base = state.canvasSyncSidebarFilters
-            ? cloneCustomFilters(state.filters)
-            : state.canvasFilters;
-          const cur = base.statuses;
-          const next = cur.includes(status) ? cur.filter((s) => s !== status) : [...cur, status];
-          return {
-            canvasSyncSidebarFilters: false,
-            canvasFilters: { ...base, statuses: next },
-          };
-        }),
-      setCanvasCustomHours: (raw) =>
-        set((state) => {
-          const base = state.canvasSyncSidebarFilters
-            ? cloneCustomFilters(state.filters)
-            : state.canvasFilters;
-          return {
-            canvasSyncSidebarFilters: false,
-            canvasFilters: {
-              ...base,
-              customHours: raw,
-              timeWindow: raw.trim()
-                ? "custom"
-                : base.timeWindow === "custom"
-                  ? "24h"
-                  : base.timeWindow,
-            },
-          };
-        }),
-      resetCanvasFilters: () =>
-        set({
-          canvasSyncSidebarFilters: false,
-          canvasFilters: { ...DEFAULT_FILTERS, timeWindow: "24h" },
-        }),
-      saveCurrentAsCanvasLens: (name) => {
-        const trimmed = name.trim();
-        if (!trimmed) return;
-        const id = `canvas-lens-${Date.now().toString(36)}`;
-        set((state) => {
-          const active = state.canvasSyncSidebarFilters ? state.filters : state.canvasFilters;
-          return {
-            canvasSavedLenses: [
-              ...state.canvasSavedLenses,
-              {
-                id,
-                name: trimmed,
-                filters: cloneCustomFilters(active),
-              },
-            ],
-          };
-        });
-      },
-      applyCanvasLens: (lensId) => {
-        const lens = get().canvasSavedLenses.find((l) => l.id === lensId);
-        if (!lens) return;
-        set({ canvasFilters: normalizeFilters(lens.filters), canvasSyncSidebarFilters: false });
-      },
-      deleteCanvasLens: (lensId) =>
-        set((state) => ({
-          canvasSavedLenses: state.canvasSavedLenses.filter((l) => l.id !== lensId),
-        })),
-      setCanvasSyncSidebarFilters: (canvasSyncSidebarFilters) =>
-        set((state) => ({
-          canvasSyncSidebarFilters,
-          ...(!canvasSyncSidebarFilters && state.canvasSyncSidebarFilters
-            ? { canvasFilters: cloneCustomFilters(state.filters) }
-            : {}),
-        })),
       openGroupContextPicker: (groupId = null) =>
         set({ groupContextPickerOpen: true, groupContextPickerGroupId: groupId }),
       closeGroupContextPicker: () =>
@@ -867,7 +582,12 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
           filters: {
             ...state.filters,
             customHours: raw,
-            timeWindow: raw.trim().length > 0 ? "custom" : state.filters.timeWindow === "custom" ? "all" : state.filters.timeWindow,
+            timeWindow:
+              raw.trim().length > 0
+                ? "custom"
+                : state.filters.timeWindow === "custom"
+                  ? "all"
+                  : state.filters.timeWindow,
           },
         })),
 
@@ -914,7 +634,6 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
 
       deleteGroup: (groupId) =>
         set((state) => ({
-          // Promote any subgroups of a deleted parent to top-level rather than orphaning them
           groups: state.groups
             .filter((g) => g.id !== groupId)
             .map((g) => (g.parentGroupId === groupId ? { ...g, parentGroupId: null } : g)),
@@ -949,7 +668,6 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
           const target = state.groups.find((g) => g.id === groupId);
           if (!target) return state;
           const parentKey = target.parentGroupId ?? null;
-          // Move among siblings with the same parentGroupId
           const siblingIndices = state.groups
             .map((g, i) => ((g.parentGroupId ?? null) === parentKey ? i : -1))
             .filter((i) => i >= 0);
@@ -968,8 +686,6 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
       setGroupParent: (groupId, parentGroupId) =>
         set((state) => {
           if (parentGroupId === groupId) return state;
-          // Enforce clean 1-level nesting: a group that already has subgroups cannot become a subgroup,
-          // and a subgroup cannot be chosen as a parent.
           const hasChildren = state.groups.some((g) => g.parentGroupId === groupId);
           if (parentGroupId && hasChildren) return state;
           const targetParent = parentGroupId
@@ -1130,25 +846,19 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
         })),
 
       createDemoThread: ({ title, parentKey, groupId, environmentId }) => {
-        const envId = environmentId ?? "demo-omarchy";
-        const envMeta =
-          envId === "demo-lucky-fox"
-            ? { label: "Lucky Fox", device: "lucky-fox (server)" }
-            : envId === "demo-bold-comet"
-              ? { label: "bold-comet-6423", device: "instabox-vm" }
-              : { label: "Omarchy Laptop", device: "omarchy-laptop" };
+        const envId = environmentId ?? "demo-silver-falcon";
         const id = `t-${Date.now().toString(36)}`;
         const key = `${envId}:${id}`;
         const newThread: CustomThreadItem = {
           key,
           id,
           environmentId: envId,
-          environmentLabel: envMeta.label,
-          deviceLabel: envMeta.device,
+          environmentLabel: "silver-falcon",
+          deviceLabel: "silver-falcon",
           projectId: "proj-t3code",
           projectName: "t3code",
           title: title.trim() || "Untitled thread",
-          branch: "custom-frontend",
+          branch: "silver-falcon-ui",
           status: "working",
           hasPendingApproval: false,
           pinned: false,
@@ -1203,20 +913,20 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
         const s = get();
         return JSON.stringify(
           {
-            version: 1,
+            version: 2,
             groups: s.groups,
             labels: s.labels,
             threadLabels: s.threadLabels,
             parentByThreadKey: s.parentByThreadKey,
             threadLinks: s.threadLinks,
-            canvasSavedLenses: s.canvasSavedLenses,
+            groupNotes: s.groupNotes,
+            savedLenses: s.savedLenses,
             pinnedOverrides: s.pinnedOverrides,
-            councilPresets: s.councilPresets,
-            councils: s.councils,
             swarmPresets: s.swarmPresets,
             swarms: s.swarms,
             sharedSwarmLaneLimits: s.sharedSwarmLaneLimits,
             favoritePresets: s.favoritePresets,
+            projectConfigs: s.projectConfigs,
           },
           null,
           2,
@@ -1232,16 +942,17 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
             threadLabels: parsed.threadLabels ?? state.threadLabels,
             parentByThreadKey: parsed.parentByThreadKey ?? state.parentByThreadKey,
             threadLinks: Array.isArray(parsed.threadLinks) ? parsed.threadLinks : state.threadLinks,
-            canvasSavedLenses: Array.isArray(parsed.canvasSavedLenses)
-              ? parsed.canvasSavedLenses
-              : state.canvasSavedLenses,
+            groupNotes:
+              parsed.groupNotes && typeof parsed.groupNotes === "object"
+                ? parsed.groupNotes
+                : state.groupNotes,
+            savedLenses: Array.isArray(parsed.savedLenses)
+              ? parsed.savedLenses.map((l) => ({
+                  ...l,
+                  filters: normalizeFilters(l.filters),
+                }))
+              : state.savedLenses,
             pinnedOverrides: parsed.pinnedOverrides ?? state.pinnedOverrides,
-            councilPresets: Array.isArray(parsed.councilPresets)
-              ? normalizeCouncilPresets(parsed.councilPresets)
-              : state.councilPresets,
-            councils: Array.isArray(parsed.councils)
-              ? normalizeCouncilRooms(parsed.councils)
-              : state.councils,
             swarmPresets: Array.isArray(parsed.swarmPresets)
               ? normalizeSwarmPresets(parsed.swarmPresets)
               : state.swarmPresets,
@@ -1256,6 +967,9 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
               parsed.favoritePresets && typeof parsed.favoritePresets === "object"
                 ? parsed.favoritePresets
                 : state.favoritePresets,
+            projectConfigs: Array.isArray(parsed.projectConfigs)
+              ? normalizeProjectConfigs(parsed.projectConfigs)
+              : state.projectConfigs,
           }));
           return true;
         } catch {
@@ -1266,77 +980,29 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
     {
       name: "t3code:custom-workspace:v1",
       merge: (persistedState, currentState) => {
-        const persisted = (persistedState ?? {}) as Omit<
-          Partial<CustomWorkspaceState>,
-          "filters" | "savedLenses"
-        > & {
-          filters?: Partial<CustomSidebarFilters> & {
-            status?: string;
-            environmentId?: string;
-            projectId?: string;
-            groupId?: string;
-            labelId?: string;
-          };
-          savedLenses?: Array<{
-            id: string;
-            name: string;
-            filters: Partial<CustomSidebarFilters> & {
-              status?: string;
-              environmentId?: string;
-              projectId?: string;
-              groupId?: string;
-              labelId?: string;
-            };
-          }>;
-        };
+        const persisted = (persistedState ?? {}) as Partial<CustomWorkspaceState>;
         const mergedLenses: SavedFilterLens[] = Array.isArray(persisted.savedLenses)
-          ? persisted.savedLenses
-              // Drop broken demo-coupled Omarchy preset from v1
-              .filter(
-                (l) =>
-                  !(
-                    l.id === "lens-omarchy" &&
-                    (l.filters?.environmentId === "demo-omarchy" ||
-                      l.filters?.environmentIds?.includes("demo-omarchy"))
-                  ),
-              )
-              .map((l) => ({
-                id: l.id,
-                name: l.name,
-                filters: normalizeFilters(l.filters),
-              }))
+          ? persisted.savedLenses.map((l) => ({
+              ...l,
+              filters: normalizeFilters(l.filters),
+            }))
           : currentState.savedLenses;
-        const summitLayout = readSummitLayout(persisted.summitLayout, currentState.summitLayout);
         return {
           ...currentState,
           ...persisted,
-          summitLayout,
-          summitHome: readSummitLayout(persisted.summitHome, summitLayout),
           summitDensity: persisted.summitDensity === "compact" ? "compact" : "comfortable",
           filters: normalizeFilters(persisted.filters ?? currentState.filters),
           savedLenses: mergedLenses,
-          canvasFilters: normalizeFilters(persisted.canvasFilters ?? currentState.canvasFilters),
-          canvasSavedLenses: Array.isArray(persisted.canvasSavedLenses)
-            ? persisted.canvasSavedLenses.map((l) => ({
-                ...l,
-                filters: normalizeFilters(l.filters),
-              }))
-            : currentState.canvasSavedLenses,
           threadLinks: Array.isArray(persisted.threadLinks) ? persisted.threadLinks : [],
-          councilPresets: normalizeCouncilPresets(persisted.councilPresets),
-          councils: normalizeCouncilRooms(persisted.councils),
           swarmPresets: normalizeSwarmPresets(persisted.swarmPresets),
           swarms: normalizeSwarmRooms(persisted.swarms),
           sharedSwarmLaneLimits: normalizeSharedLaneLimits(persisted.sharedSwarmLaneLimits),
+          projectConfigs: normalizeProjectConfigs(persisted.projectConfigs),
         };
       },
       partialize: (state) => ({
         sidebarMode: state.sidebarMode,
-        summitLayout: state.summitLayout,
-        summitHome: state.summitHome,
         summitDensity: state.summitDensity,
-        summitScenery: state.summitScenery,
-        moreViewsOpen: state.moreViewsOpen,
         demoMode: state.demoMode,
         customModelPickerEnabled: state.customModelPickerEnabled,
         favoritePresets: state.favoritePresets,
@@ -1354,17 +1020,10 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
         groupNotes: state.groupNotes,
         pinnedOverrides: state.pinnedOverrides,
         homeWindow: state.homeWindow,
-        feedTab: state.feedTab,
-        feedFilters: state.feedFilters,
-        feedSavedLenses: state.feedSavedLenses,
-        canvasFilters: state.canvasFilters,
-        canvasSavedLenses: state.canvasSavedLenses,
-        canvasSyncSidebarFilters: state.canvasSyncSidebarFilters,
-        councilPresets: state.councilPresets,
-        councils: state.councils,
         swarmPresets: state.swarmPresets,
         swarms: state.swarms,
         sharedSwarmLaneLimits: state.sharedSwarmLaneLimits,
+        projectConfigs: state.projectConfigs,
       }),
     },
   ),

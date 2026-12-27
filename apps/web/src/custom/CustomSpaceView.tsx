@@ -43,7 +43,6 @@ export function CustomSpaceView({ groupId }: { groupId: string }) {
   const groupNotes = useCustomWorkspaceStore((s) => s.groupNotes);
   const setGroupNote = useCustomWorkspaceStore((s) => s.setGroupNote);
   const openHome = useCustomWorkspaceStore((s) => s.openHome);
-  const openCouncilLaunchModal = useCustomWorkspaceStore((s) => s.openCouncilLaunchModal);
   const openSwarmLaunchModal = useCustomWorkspaceStore((s) => s.openSwarmLaunchModal);
   const closeSurface = useCustomWorkspaceStore((s) => s.closeSurface);
   const openTab = useCustomWorkspaceStore((s) => s.openTab);
@@ -317,27 +316,6 @@ export function CustomSpaceView({ groupId }: { groupId: string }) {
           >
             <WorkflowIcon className="size-3" />
             Swarm
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              openCouncilLaunchModal({
-                groupId: group.id,
-                contextRefs: (visibleThreads.length > 0 ? visibleThreads : spaceThreads)
-                  .slice(0, 8)
-                  .map((t) => ({
-                    environmentId: t.environmentId,
-                    threadId: t.id,
-                    title: t.title,
-                  })),
-                groupNote: groupNotes[group.id] ?? null,
-              })
-            }
-            className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-medium hover:bg-accent [&_svg]:text-violet-500"
-            title="Launch an Advisory Council scoped to this group with its context attached"
-          >
-            <UsersIcon className="size-3" />
-            Council
           </button>
           <button
             type="button"

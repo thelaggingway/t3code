@@ -13,23 +13,23 @@ function isDesktopElectron(): boolean {
   return typeof window !== "undefined" && "desktopBridge" in window;
 }
 
-function getSyncEndpoint(): string | null {
-  if (typeof window === "undefined") return null;
-  // When opened via our :3774 Tailscale PWA proxy, use same-origin relative path
-  if (window.location.port === "3774") {
-    return "/api/custom-workspace";
-  }
-  // When opened in local Desktop Electron / localhost, sync to the local :3774 proxy
+export function getSidecarBaseUrl(): string {
+  if (typeof window === "undefined") return "";
   if (
     isDesktopElectron() ||
     window.location.protocol === "file:" ||
-    window.location.protocol === "app:" ||
-    window.location.hostname === "127.0.0.1" ||
-    window.location.hostname === "localhost"
+    window.location.protocol === "app:"
   ) {
-    return "http://127.0.0.1:3774/api/custom-workspace";
+    return "http://127.0.0.1:3774";
   }
-  return null;
+  // When served via https://t3-sf.wyrdwerk.dev or http://<host>:3774, use same-origin relative path
+  return "";
+}
+
+function getSyncEndpoint(): string | null {
+  if (typeof window === "undefined") return null;
+  const base = getSidecarBaseUrl();
+  return `${base}/api/custom-workspace`;
 }
 
 function readLocalSyncTs(): number {
@@ -51,9 +51,9 @@ function writeLocalSyncTs(ts: number): void {
 }
 
 /**
- * Lightweight two-way sync of Groups, Labels, Notes, Parent overrides, and Saved Lenses
- * between T3 Desktop and the Android/mobile PWA via the local :3774 proxy.
- * Fails silently when the proxy is not running.
+ * Two-way sync of Projects, Groups, Labels, Notes, Favorites, Saved Lenses, and Swarm Spaces
+ * across browsers & mobile devices via the Silver Falcon :3774 sidecar.
+ * Fails silently when the sidecar endpoint is unavailable (e.g. direct :3773 stock access).
  */
 export function useWorkspaceSync(): void {
   const applyingRemoteRef = useRef(false);
@@ -81,7 +81,7 @@ export function useWorkspaceSync(): void {
           writeLocalSyncTs(ts);
         }
       } catch {
-        // Proxy not running or offline — stay purely local
+        // Sidecar unreachable — stay purely local
       }
     };
 
@@ -90,15 +90,18 @@ export function useWorkspaceSync(): void {
         const res = await fetch(endpoint, { method: "GET", cache: "no-store" });
         if (cancelled) return;
         if (res.status === 204 || res.status === 404) {
-          // Only Desktop seeds an empty sync file automatically (prevents fresh mobile browser from seeding demo defaults)
-          if (isDesktopElectron()) {
+          if (readLocalSyncTs() > 0 || isDesktopElectron()) {
             await pushLocal(Date.now());
           }
           return;
         }
         if (!res.ok) return;
         const payload = (await res.json()) as Partial<SyncPayload>;
-        if (!payload || typeof payload.configJson !== "string" || typeof payload.updatedAt !== "number") {
+        if (
+          !payload ||
+          typeof payload.configJson !== "string" ||
+          typeof payload.updatedAt !== "number"
+        ) {
           return;
         }
         const localTs = readLocalSyncTs();
@@ -117,13 +120,12 @@ export function useWorkspaceSync(): void {
           await pushLocal(localTs);
         }
       } catch {
-        // Proxy unreachable — stay purely local
+        // Sidecar unreachable — stay purely local
       }
     };
 
     void pullRemote();
 
-    // Subscribe to workspace mutations and push debounced updates
     const unsubscribe = useCustomWorkspaceStore.subscribe((state, prev) => {
       if (applyingRemoteRef.current) return;
       const changed =
@@ -134,14 +136,12 @@ export function useWorkspaceSync(): void {
         state.threadLinks !== prev.threadLinks ||
         state.groupNotes !== prev.groupNotes ||
         state.savedLenses !== prev.savedLenses ||
-        state.feedSavedLenses !== prev.feedSavedLenses ||
-        state.canvasSavedLenses !== prev.canvasSavedLenses ||
         state.pinnedOverrides !== prev.pinnedOverrides ||
-        state.councilPresets !== prev.councilPresets ||
-        state.councils !== prev.councils ||
         state.swarmPresets !== prev.swarmPresets ||
         state.swarms !== prev.swarms ||
-        state.sharedSwarmLaneLimits !== prev.sharedSwarmLaneLimits;
+        state.sharedSwarmLaneLimits !== prev.sharedSwarmLaneLimits ||
+        state.favoritePresets !== prev.favoritePresets ||
+        state.projectConfigs !== prev.projectConfigs;
       if (!changed) return;
 
       const now = Date.now();

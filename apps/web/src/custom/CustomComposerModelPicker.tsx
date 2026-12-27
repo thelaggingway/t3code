@@ -634,7 +634,7 @@ export function CustomComposerModelPicker() {
     null;
 
   const hasLiveComposer =
-    (activeSurface.kind === "chat" || activeSurface.kind === "canvas") &&
+    activeSurface.kind === "chat" &&
     target !== null &&
     resolvedEnvironmentId !== null;
 

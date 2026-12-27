@@ -1,24 +1,57 @@
 export type CustomThreadStatus = "working" | "idle" | "settled" | "archived";
 export type CustomSidebarMode = "groups" | "projects" | "environments" | "stock";
-/** The five Summit designs. Each one shapes the sidebar and, separately, the Home page. */
-export type SummitLayout = "ridge" | "vista" | "traverse" | "drift" | "horizon";
 /** Two-line thread rows, or one line each for long lists. */
 export type SummitDensity = "comfortable" | "compact";
 export type TimeWindowFilter = "all" | "1h" | "6h" | "24h" | "7d" | "custom";
 export type TimeDirection = "within" | "older";
 export type HomeWindow = "6h" | "24h" | "3d" | "all";
-export type FeedPresetTab = "forYou" | "needsYou" | "working" | "idle" | "all";
 export type CustomSurface =
   | { kind: "chat" }
   | { kind: "home" }
-  | { kind: "feed" }
-  | { kind: "canvas" }
+  | { kind: "projects"; projectSlug?: string | null }
   | { kind: "space"; groupId: string }
-  | { kind: "council"; councilId: string | null }
-  | { kind: "swarm"; swarmId: string | null }
-  | { kind: "amp"; threadId?: string | null }
-  | { kind: "capy"; threadId?: string | null }
-  | { kind: "hoplite"; threadId?: string | null };
+  | { kind: "swarm"; swarmId: string | null };
+
+export type ProjectExecutionTarget = "host" | "instabox";
+export type InstaBoxVmSize = "2cpu-4gb" | "4cpu-8gb" | "8cpu-16gb" | "16cpu-32gb";
+
+export interface ProjectRepoRef {
+  /** GitHub full name ("owner/repo") or clone URL. */
+  repo: string;
+  /** Local subdirectory name inside `<projectRoot>`. */
+  dirName: string;
+  branch?: string | undefined;
+}
+
+export interface ProjectWorkspaceConfig {
+  slug: string;
+  name: string;
+  icon: string;
+  color: string;
+  /** Absolute folder path on Silver Falcon (e.g. `/home/yash/Project Workspace/my-app`). */
+  rootPath: string;
+  /** Matched native T3 project ID on Silver Falcon (when registered). */
+  hostProjectId?: string | null;
+  /** Matched Sentinel dynamic project name on InstaBox Ambassador (when linked). */
+  sentinelProjectName?: string | null;
+  /** Default execution target for new threads in this project. */
+  defaultTarget: ProjectExecutionTarget;
+  /** Default InstaBox VM size when launching on InstaBox Ambassador. */
+  defaultVmSize: InstaBoxVmSize;
+  /** Default model favorite alias (or provider/model hint) for planning/lead turns. */
+  defaultLeadAlias?: string | undefined;
+  /** Default model favorite alias for execution/worker turns. */
+  defaultWorkerAlias?: string | undefined;
+  /** Project instructions (up to 32k chars) auto-attached when launching threads from this project. */
+  instructions: string;
+  /** High-level project goal shown in Memory tab and attached to new threads. */
+  goal: string;
+  /** Pinned shared Executor Knowledge card IDs or Notion URLs for turn-1 recall. */
+  knowledgeRefs: string[];
+  repos: ProjectRepoRef[];
+  createdAtMs: number;
+  updatedAtMs: number;
+}
 
 export type CustomThreadLinkKind = "branch" | "related";
 
@@ -66,7 +99,7 @@ export interface CustomGroup {
   id: string;
   name: string;
   color: string;
-  /** Optional Lucide icon key for presentation-style group badges on Canvas & Sidebar. */
+  /** Optional Lucide icon key for group badges on the Sidebar & Space view. */
   icon?: string;
   collapsed?: boolean;
   /** Optional parent group id for 1-level subgroup nesting (null/undefined = top-level group). */

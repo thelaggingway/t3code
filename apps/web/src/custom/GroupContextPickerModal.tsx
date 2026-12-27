@@ -68,7 +68,6 @@ export function GroupContextPickerModal() {
   const isOpen = useCustomWorkspaceStore((s) => s.groupContextPickerOpen);
   const preselectedGroupId = useCustomWorkspaceStore((s) => s.groupContextPickerGroupId);
   const closePicker = useCustomWorkspaceStore((s) => s.closeGroupContextPicker);
-  const openCouncilLaunchModal = useCustomWorkspaceStore((s) => s.openCouncilLaunchModal);
   const openSwarmLaunchModal = useCustomWorkspaceStore((s) => s.openSwarmLaunchModal);
   const activeSurface = useCustomWorkspaceStore((s) => s.activeSurface);
   const closeSurface = useCustomWorkspaceStore((s) => s.closeSurface);
@@ -87,7 +86,7 @@ export function GroupContextPickerModal() {
 
   const activeTarget = useMemo(() => parseComposerTarget(location.pathname), [location.pathname]);
   const hasLiveComposer =
-    (activeSurface.kind === "chat" || activeSurface.kind === "canvas") && activeTarget !== null;
+    activeSurface.kind === "chat" && activeTarget !== null;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -375,28 +374,6 @@ export function GroupContextPickerModal() {
             >
               <WorkflowIcon className="size-3.5" />
               Swarm ({selectedThreads.length} ctx)
-            </button>
-            <button
-              type="button"
-              disabled={!selectedGroup}
-              onClick={() => {
-                if (!selectedGroup) return;
-                closePicker();
-                openCouncilLaunchModal({
-                  groupId: selectedGroup.id,
-                  contextRefs: selectedThreads.map((t) => ({
-                    environmentId: t.environmentId,
-                    threadId: t.id,
-                    title: t.title,
-                  })),
-                  groupNote: includeNote ? (groupNotes[selectedGroup.id] ?? null) : null,
-                });
-              }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-violet-500/40 bg-violet-500/15 px-2.5 py-1.5 text-xs font-medium text-violet-400 hover:bg-violet-500/25 disabled:opacity-50"
-              title="Convene an Advisory Council with this group and selected threads pre-attached"
-            >
-              <UsersIcon className="size-3.5" />
-              Council ({selectedThreads.length} ctx)
             </button>
             {hasLiveComposer ? (
               <button

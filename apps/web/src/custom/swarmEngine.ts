@@ -3,8 +3,8 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   resolveReasoningDescriptor,
   resolveSeatModelSelection,
-  type CouncilOptionSelection,
-} from "./councilEngine";
+  type ModelOptionSelection,
+} from "./modelSelectionUtils";
 import type { QuotaSeverity } from "./SubscriptionQuotas";
 import type { CustomThreadItem } from "./types";
 
@@ -13,7 +13,7 @@ export type SwarmIsolationPolicy = "auto" | "always_worktree" | "always_shared";
 export type SwarmLaneAccess = "any" | "read_only";
 export type SwarmLaneLimitScope = "provider_model" | "machine_provider_model";
 
-export type SwarmOptionSelection = CouncilOptionSelection;
+export type SwarmOptionSelection = ModelOptionSelection;
 
 export interface SwarmEndpointConfig {
   /** Target machine environmentId; omit or leave empty to run on the swarm's orchestrator environment. */

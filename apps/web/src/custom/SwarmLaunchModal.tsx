@@ -504,6 +504,8 @@ function WorkerLaneRow({
 export function SwarmLaunchModal() {
   const open = useCustomWorkspaceStore((s) => s.swarmLaunchModalOpen);
   const initialGroupId = useCustomWorkspaceStore((s) => s.swarmLaunchGroupId);
+  const initialProjectSlug = useCustomWorkspaceStore((s) => s.swarmLaunchProjectSlug);
+  const projectConfigs = useCustomWorkspaceStore((s) => s.projectConfigs);
   const initialContextRefs = useCustomWorkspaceStore((s) => s.swarmLaunchContextRefs);
   const initialGroupNote = useCustomWorkspaceStore((s) => s.swarmLaunchGroupNote);
   const closeModal = useCustomWorkspaceStore((s) => s.closeSwarmLaunchModal);
@@ -585,10 +587,21 @@ export function SwarmLaunchModal() {
     const defaultEnvId = primaryEnv?.id ?? "";
     setSelectedEnvId(defaultEnvId);
     const envProjects = projects.filter((p) => String(p.environmentId) === defaultEnvId);
-    setSelectedProjectId(envProjects[0] ? String(envProjects[0].id) : "");
+    const launchedProject = initialProjectSlug
+      ? projectConfigs.find((p) => p.slug === initialProjectSlug) ?? null
+      : null;
+    const matchedNativeProject = launchedProject
+      ? (envProjects.find(
+          (p) =>
+            (launchedProject.hostProjectId && String(p.id) === launchedProject.hostProjectId) ||
+            p.workspaceRoot.replace(/\/+$/, "").toLowerCase() ===
+              launchedProject.rootPath.replace(/\/+$/, "").toLowerCase(),
+        ) ?? envProjects[0])
+      : envProjects[0];
+    setSelectedProjectId(matchedNativeProject ? String(matchedNativeProject.id) : "");
     setSelectedGroupId(initialGroupId ?? "");
     setIncludeGroupNote(true);
-    setTitle("");
+    setTitle(launchedProject ? `${launchedProject.name} Swarm` : "");
     setOpeningPrompt("");
     setShowSavePreset(false);
     setPresetSaveName("");
