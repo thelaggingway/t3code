@@ -605,6 +605,9 @@ function shouldProxyToT3(pathname) {
     pathname.startsWith("/ws/") ||
     pathname === "/api" ||
     pathname.startsWith("/api/") ||
+    pathname.startsWith("/oauth/") ||
+    pathname === "/mcp" ||
+    pathname.startsWith("/mcp/") ||
     pathname.startsWith("/rpc") ||
     pathname.startsWith("/auth/") ||
     pathname.startsWith("/attachments/") ||
