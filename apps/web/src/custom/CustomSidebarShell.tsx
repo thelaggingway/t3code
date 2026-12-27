@@ -117,7 +117,7 @@ import {
   resolveThreadActivityMs,
   resolveTimeWindowMs,
 } from "./filterUtils";
-import { fetchAllProjectRepos } from "./projectsApi";
+import { fetchAllProjectRepos, triggerBifrostSync } from "./projectsApi";
 import type {
   CustomEnvironmentItem,
   CustomThreadItem,
@@ -204,6 +204,7 @@ function SectionHeading({
   count,
   collapsed,
   onToggle,
+  onContextMenu,
   Icon,
   iconClass,
   children,
@@ -212,12 +213,16 @@ function SectionHeading({
   count: number;
   collapsed: boolean;
   onToggle: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
   Icon?: LucideIcon;
   iconClass?: string;
   children?: ReactNode;
 }) {
   return (
-    <div className="flex h-7 items-center gap-0.5 pr-1">
+    <div
+      onContextMenu={onContextMenu}
+      className="flex h-7 items-center gap-0.5 pr-1"
+    >
       <button
         type="button"
         aria-expanded={!collapsed}
@@ -310,6 +315,8 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
     setCustomHours,
     resetFilters,
     createGroup,
+    deleteGroup,
+    archiveSwarmRoom,
     toggleGroupCollapsed,
     reorderGroup,
     moveGroup,
@@ -360,6 +367,40 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
     x: number;
     y: number;
   } | null>(null);
+  const [sidebarMenu, setSidebarMenu] = useState<
+    | { kind: "projects-heading"; x: number; y: number }
+    | { kind: "machines-heading"; x: number; y: number }
+    | { kind: "machine"; envId: string; x: number; y: number }
+    | { kind: "groups-heading"; x: number; y: number }
+    | { kind: "group"; groupId: string; x: number; y: number }
+    | { kind: "native-project"; projectId: string; projectName: string; x: number; y: number }
+    | { kind: "swarms-heading"; x: number; y: number }
+    | { kind: "swarm"; swarmId: string; x: number; y: number }
+    | null
+  >(null);
+
+  const openSidebarMenu = (
+    e: React.MouseEvent,
+    menu:
+      | { kind: "projects-heading" }
+      | { kind: "machines-heading" }
+      | { kind: "machine"; envId: string }
+      | { kind: "groups-heading" }
+      | { kind: "group"; groupId: string }
+      | { kind: "native-project"; projectId: string; projectName: string }
+      | { kind: "swarms-heading" }
+      | { kind: "swarm"; swarmId: string },
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu(null);
+    setProjectContextMenu(null);
+    setSidebarMenu({
+      ...menu,
+      x: Math.min(e.clientX, window.innerWidth - 252),
+      y: Math.min(e.clientY, window.innerHeight - 300),
+    });
+  };
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -401,16 +442,18 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
   };
 
   useEffect(() => {
-    if (!contextMenu && !projectContextMenu) return;
+    if (!contextMenu && !projectContextMenu && !sidebarMenu) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setContextMenu(null);
         setProjectContextMenu(null);
+        setSidebarMenu(null);
       }
     };
     const onClick = () => {
       setContextMenu(null);
       setProjectContextMenu(null);
+      setSidebarMenu(null);
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("click", onClick);
@@ -418,7 +461,7 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("click", onClick);
     };
-  }, [contextMenu, projectContextMenu]);
+  }, [contextMenu, projectContextMenu, sidebarMenu]);
 
   const realEnvironments = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -2049,6 +2092,7 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
               count={activeSwarms.length}
               collapsed={Boolean(collapsedSections["swarms"])}
               onToggle={() => toggleSectionCollapsed("swarms")}
+              onContextMenu={(e) => openSidebarMenu(e, { kind: "swarms-heading" })}
               Icon={WorkflowIcon}
               iconClass="text-sky-500"
             >
@@ -2097,6 +2141,7 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
                         openSwarm(room.id);
                         closeMobileIfOpen();
                       }}
+                      onContextMenu={(e) => openSidebarMenu(e, { kind: "swarm", swarmId: room.id })}
                       className={cn(
                         "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[0.8125rem] transition-colors",
                         isActive
@@ -2137,6 +2182,7 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
               count={projectConfigs.length}
               collapsed={Boolean(collapsedSections["project-hub"])}
               onToggle={() => toggleSectionCollapsed("project-hub")}
+              onContextMenu={(e) => openSidebarMenu(e, { kind: "projects-heading" })}
               Icon={FolderKanbanIcon}
               iconClass="text-emerald-500"
             >
@@ -2158,6 +2204,7 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
                     activeSurface.kind === "projects" && activeSurface.projectSlug === proj.slug;
                   const openProjMenuAt = (x: number, y: number) => {
                     setContextMenu(null);
+                    setSidebarMenu(null);
                     setProjectContextMenu({
                       slug: proj.slug,
                       x: Math.min(x, window.innerWidth - 256),
@@ -2282,7 +2329,10 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
         {/* 3. GROUPS VIEW (sorted by recency) */}
         {sidebarMode === "groups" ? (
           <section className="space-y-1">
-            <div className="flex h-7 items-center justify-between pr-1 pl-2">
+            <div
+              onContextMenu={(e) => openSidebarMenu(e, { kind: "groups-heading" })}
+              className="flex h-7 items-center justify-between pr-1 pl-2"
+            >
               <h2 className="text-xs font-medium text-muted-foreground">Groups</h2>
               <button
                 type="button"
@@ -2396,6 +2446,7 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
               >
                 <div
                   draggable
+                  onContextMenu={(e) => openSidebarMenu(e, { kind: "group", groupId: group.id })}
                   onDragStart={(e) => {
                     e.stopPropagation();
                     setDraggingGroupId(group.id);
@@ -2813,7 +2864,10 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
         {/* 3b. PROJECTS VIEW (repos/folders across environments, collapsible + sorted by recency) */}
         {sidebarMode === "projects" ? (
           <section className="space-y-1">
-            <div className="flex h-7 items-center justify-between pr-1 pl-2">
+            <div
+              onContextMenu={(e) => openSidebarMenu(e, { kind: "projects-heading" })}
+              className="flex h-7 items-center justify-between pr-1 pl-2"
+            >
               <h2 className="text-xs font-medium text-muted-foreground">Projects</h2>
               <button
                 type="button"
@@ -2836,6 +2890,13 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
                   <button
                     type="button"
                     onClick={() => toggleSectionCollapsed(secKey)}
+                    onContextMenu={(e) =>
+                      openSidebarMenu(e, {
+                        kind: "native-project",
+                        projectId: proj.id,
+                        projectName: proj.name,
+                      })
+                    }
                     aria-expanded={!isCollapsed}
                     className="flex h-7.5 w-full items-center gap-1.5 rounded-lg px-2 text-left transition-colors hover:bg-sidebar-row-hover max-sm:h-10"
                   >
@@ -2873,7 +2934,10 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
         {/* 4. ENVIRONMENTS VIEW (machines/servers, collapsible + sorted by recency) */}
         {sidebarMode === "environments" ? (
           <section className="space-y-1">
-            <div className="flex h-7 items-center justify-between pr-1 pl-2">
+            <div
+              onContextMenu={(e) => openSidebarMenu(e, { kind: "machines-heading" })}
+              className="flex h-7 items-center justify-between pr-1 pl-2"
+            >
               <h2 className="text-xs font-medium text-muted-foreground">Machines</h2>
               <button
                 type="button"
@@ -2896,6 +2960,7 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
                   <button
                     type="button"
                     onClick={() => toggleSectionCollapsed(secKey)}
+                    onContextMenu={(e) => openSidebarMenu(e, { kind: "machine", envId: env.id })}
                     aria-expanded={!isCollapsed}
                     className="flex h-7.5 w-full items-center gap-1.5 rounded-lg px-2 text-left transition-colors hover:bg-sidebar-row-hover max-sm:h-10"
                   >
@@ -3165,6 +3230,572 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
       {appearanceMenu.anchor ? (
         <SummitAppearanceMenu anchor={appearanceMenu.anchor} onClose={appearanceMenu.close} />
       ) : null}
+
+      {/* Floating Right-Click Context Menu for Sidebar Headings, Machines, Groups & Swarms */}
+      {sidebarMenu ? (() => {
+        const flash = (msg: string) => {
+          setStatusNotice(msg);
+          setTimeout(() => setStatusNotice(null), 2400);
+        };
+        const closeMenu = () => setSidebarMenu(null);
+
+        const renderMenuBox = (header: ReactNode, body: ReactNode) =>
+          createPortal(
+            <div
+              style={{
+                left: sidebarMenu.x,
+                top: sidebarMenu.y,
+                maxHeight: `calc(100vh - ${sidebarMenu.y}px - 12px)`,
+              }}
+              onClick={(e) => e.stopPropagation()}
+              className="fixed z-[9999] w-60 overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1.5 text-xs text-popover-foreground shadow-2xl [scrollbar-width:thin]"
+            >
+              <div className="truncate border-b border-border px-2 py-1 text-2xs font-semibold text-muted-foreground">
+                {header}
+              </div>
+              {body}
+            </div>,
+            document.body,
+          );
+
+        if (sidebarMenu.kind === "projects-heading") {
+          const isCollapsed = Boolean(collapsedSections["project-hub"]);
+          return renderMenuBox(
+            `Projects (${projectConfigs.length})`,
+            <>
+              <div className="py-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    openProjects(null);
+                    closeMobileIfOpen();
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <FolderKanbanIcon className="size-3.5 text-emerald-500" />
+                  Open Projects Hub
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    closeMobileIfOpen();
+                    openProjectCreateModal();
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <FolderPlusIcon className="size-3.5 text-muted-foreground" />
+                  New Project Workspace
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    toggleSectionCollapsed("project-hub");
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <ChevronsUpDownIcon className="size-3.5 text-muted-foreground" />
+                  {isCollapsed ? "Expand Projects List" : "Collapse Projects List"}
+                </button>
+              </div>
+              <div className="border-t border-border py-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    if (projectConfigs.length === 0) return;
+                    flash(`Fetching repos across ${projectConfigs.length} projects…`);
+                    void Promise.allSettled(
+                      projectConfigs.map((p) => fetchAllProjectRepos(p.rootPath)),
+                    ).then(() => flash(`Fetched repos across ${projectConfigs.length} projects`));
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <RefreshCwIcon className="size-3.5 text-muted-foreground" />
+                  Fetch All Project Repos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    closeMobileIfOpen();
+                    openCommandPalette({ open: "add-project" });
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <PlusIcon className="size-3.5 text-muted-foreground" />
+                  Add Native Folder to T3
+                </button>
+              </div>
+            </>,
+          );
+        }
+
+        if (sidebarMenu.kind === "machines-heading") {
+          const envKeys = environments.map((e) => `env:${e.id}`);
+          const anyEnvExpanded = envKeys.some((k) => !collapsedSections[k]);
+          return renderMenuBox(
+            `Machines (${environments.length})`,
+            <>
+              <div className="py-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    closeSurface();
+                    closeMobileIfOpen();
+                    void router.navigate({ to: "/settings/connections" });
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <ServerIcon className="size-3.5 text-emerald-500" />
+                  Manage Environments
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    closeMobileIfOpen();
+                    openCommandPalette({ open: "add-project" });
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <PlusIcon className="size-3.5 text-muted-foreground" />
+                  Add Project to Machine
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    setAllSectionsCollapsed(envKeys, anyEnvExpanded);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <ChevronsUpDownIcon className="size-3.5 text-muted-foreground" />
+                  {anyEnvExpanded ? "Collapse All Machines" : "Expand All Machines"}
+                </button>
+              </div>
+              {filters.environmentIds.length > 0 ? (
+                <div className="border-t border-border pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeMenu();
+                      setFilter("environmentIds", []);
+                    }}
+                    className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                  >
+                    <XIcon className="size-3.5 text-muted-foreground" />
+                    Show All Machines
+                  </button>
+                </div>
+              ) : null}
+            </>,
+          );
+        }
+
+        if (sidebarMenu.kind === "machine") {
+          const env = environments.find((e) => e.id === sidebarMenu.envId);
+          if (!env) return null;
+          const secKey = `env:${env.id}`;
+          const isCollapsed = Boolean(collapsedSections[secKey]);
+          const isInstaBox = /instabox/i.test(env.label) || /instabox/i.test(env.device);
+          const isOnlyFiltered =
+            filters.environmentIds.length === 1 && filters.environmentIds[0] === env.id;
+          return renderMenuBox(
+            <span className="flex items-center gap-1.5">
+              <span
+                className={cn(
+                  "size-2 shrink-0 rounded-full",
+                  env.connected ? "bg-emerald-400" : "bg-muted-foreground/40",
+                )}
+              />
+              <span className="truncate">{env.label}</span>
+            </span>,
+            <>
+              <div className="py-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    closeSurface();
+                    closeMobileIfOpen();
+                    const firstEnvProj = realProjects.find(
+                      (p) => p.archivedAt == null && String(p.environmentId) === env.id,
+                    );
+                    startNewThread(
+                      firstEnvProj
+                        ? scopeProjectRef(firstEnvProj.environmentId, firstEnvProj.id)
+                        : null,
+                    );
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  {isInstaBox ? (
+                    <CloudIcon className="size-3.5 text-sky-500" />
+                  ) : (
+                    <MonitorIcon className="size-3.5 text-muted-foreground" />
+                  )}
+                  New Thread on {env.label}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    setFilter("environmentIds", isOnlyFiltered ? [] : [env.id]);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <FilterIcon className="size-3.5 text-muted-foreground" />
+                  {isOnlyFiltered ? "Show All Machines" : `Filter to ${env.label}`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    toggleSectionCollapsed(secKey);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <ChevronsUpDownIcon className="size-3.5 text-muted-foreground" />
+                  {isCollapsed ? "Expand Threads" : "Collapse Threads"}
+                </button>
+              </div>
+              <div className="border-t border-border py-1">
+                {isInstaBox ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeMenu();
+                      window.open("https://instabox-sf-ctrl.laggingway.com", "_blank", "noopener,noreferrer");
+                    }}
+                    className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                  >
+                    <ExternalLinkIcon className="size-3.5 text-sky-500" />
+                    Open Sentinel Control Panel
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeMenu();
+                      flash("Syncing Bifrost models…");
+                      void triggerBifrostSync()
+                        .then(() => flash("Bifrost model catalog synced"))
+                        .catch((err) => flash(err instanceof Error ? err.message : "Sync failed"));
+                    }}
+                    className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                  >
+                    <RefreshCwIcon className="size-3.5 text-muted-foreground" />
+                    Sync Bifrost Models
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    closeSurface();
+                    closeMobileIfOpen();
+                    void router.navigate({ to: "/settings/connections" });
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <SettingsIcon className="size-3.5 text-muted-foreground" />
+                  Environment Settings
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    void navigator.clipboard?.writeText(env.id).then(
+                      () => flash(`Copied environment ID`),
+                      () => flash(env.id),
+                    );
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <CopyIcon className="size-3.5 text-muted-foreground" />
+                  Copy Environment ID
+                </button>
+              </div>
+            </>,
+          );
+        }
+
+        if (sidebarMenu.kind === "groups-heading") {
+          const anyGroupExpanded = groups.some((g) => !g.collapsed);
+          return renderMenuBox(
+            `Groups (${groups.length})`,
+            <div className="py-1">
+              <button
+                type="button"
+                onClick={() => {
+                  closeMenu();
+                  setNewGroupParentId("");
+                  setNewGroupOpen(true);
+                }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+              >
+                <PlusIcon className="size-3.5 text-muted-foreground" />
+                New Group
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  closeMenu();
+                  openGroupContextPicker(null);
+                }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+              >
+                <LayersIcon className="size-3.5 text-muted-foreground" />
+                Attach Group Context (Alt+G)
+              </button>
+              {groups.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    setAllSectionsCollapsed([], anyGroupExpanded);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <ChevronsUpDownIcon className="size-3.5 text-muted-foreground" />
+                  {anyGroupExpanded ? "Collapse All Groups" : "Expand All Groups"}
+                </button>
+              ) : null}
+            </div>,
+          );
+        }
+
+        if (sidebarMenu.kind === "group") {
+          const grp = groups.find((g) => g.id === sidebarMenu.groupId);
+          if (!grp) return null;
+          return renderMenuBox(
+            grp.name,
+            <>
+              <div className="py-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    openSpace(grp.id);
+                    closeMobileIfOpen();
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <LayoutGridIcon className="size-3.5 text-muted-foreground" />
+                  Open Group Space
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    openGroupContextPicker(grp.id);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <LayersIcon className="size-3.5 text-muted-foreground" />
+                  Attach Group Context
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    setNewGroupParentId(grp.id);
+                    setNewGroupOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <PlusIcon className="size-3.5 text-muted-foreground" />
+                  New Subgroup
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    toggleGroupCollapsed(grp.id);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <ChevronsUpDownIcon className="size-3.5 text-muted-foreground" />
+                  {grp.collapsed ? "Expand Group" : "Collapse Group"}
+                </button>
+              </div>
+              <div className="border-t border-border pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    if (window.confirm(`Delete group "${grp.name}"? Threads stay untouched.`)) {
+                      deleteGroup(grp.id);
+                      flash(`Deleted group "${grp.name}"`);
+                    }
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-destructive hover:bg-destructive/10"
+                >
+                  <Trash2Icon className="size-3.5" />
+                  Delete Group
+                </button>
+              </div>
+            </>,
+          );
+        }
+
+        if (sidebarMenu.kind === "native-project") {
+          const secKey = `proj:${sidebarMenu.projectId}`;
+          const isCollapsed = Boolean(collapsedSections[secKey]);
+          const matchedWorkspace = projectConfigs.find(
+            (p) =>
+              p.hostProjectId === sidebarMenu.projectId ||
+              p.name.toLowerCase() === sidebarMenu.projectName.toLowerCase() ||
+              p.slug.toLowerCase() === sidebarMenu.projectName.toLowerCase(),
+          );
+          const nativeProj = realProjects.find((p) => String(p.id) === sidebarMenu.projectId);
+          return renderMenuBox(
+            sidebarMenu.projectName,
+            <div className="py-1">
+              {nativeProj ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    closeSurface();
+                    closeMobileIfOpen();
+                    void handleNewThread(scopeProjectRef(nativeProj.environmentId, nativeProj.id));
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <SquarePenIcon className="size-3.5 text-muted-foreground" />
+                  New Thread in Project
+                </button>
+              ) : null}
+              {matchedWorkspace ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    openProjects(matchedWorkspace.slug, "threads");
+                    closeMobileIfOpen();
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <FolderKanbanIcon className="size-3.5 text-emerald-500" />
+                  Open in Projects Hub
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  closeMenu();
+                  toggleSectionCollapsed(secKey);
+                }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+              >
+                <ChevronsUpDownIcon className="size-3.5 text-muted-foreground" />
+                {isCollapsed ? "Expand Threads" : "Collapse Threads"}
+              </button>
+            </div>,
+          );
+        }
+
+        if (sidebarMenu.kind === "swarms-heading") {
+          const isCollapsed = Boolean(collapsedSections["swarms"]);
+          return renderMenuBox(
+            `Swarms (${activeSwarms.length})`,
+            <div className="py-1">
+              <button
+                type="button"
+                onClick={() => {
+                  closeMenu();
+                  openSwarmOverview();
+                  closeMobileIfOpen();
+                }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+              >
+                <WorkflowIcon className="size-3.5 text-sky-500" />
+                Swarm Overview
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  closeMenu();
+                  closeMobileIfOpen();
+                  openSwarmLaunchModal();
+                }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+              >
+                <PlusIcon className="size-3.5 text-muted-foreground" />
+                Launch Swarm Space
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  closeMenu();
+                  toggleSectionCollapsed("swarms");
+                }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+              >
+                <ChevronsUpDownIcon className="size-3.5 text-muted-foreground" />
+                {isCollapsed ? "Expand Swarms" : "Collapse Swarms"}
+              </button>
+            </div>,
+          );
+        }
+
+        if (sidebarMenu.kind === "swarm") {
+          const room = activeSwarms.find((r) => r.id === sidebarMenu.swarmId);
+          if (!room) return null;
+          return renderMenuBox(
+            room.title,
+            <>
+              <div className="py-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    openSwarm(room.id);
+                    closeMobileIfOpen();
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <WorkflowIcon className="size-3.5 text-sky-500" />
+                  Open Swarm Space
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    closeMobileIfOpen();
+                    openSwarmLaunchModal();
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <PlusIcon className="size-3.5 text-muted-foreground" />
+                  Launch Another Swarm
+                </button>
+              </div>
+              <div className="border-t border-border pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    archiveSwarmRoom(room.id, true);
+                    flash(`Archived swarm "${room.title}"`);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-destructive hover:bg-destructive/10"
+                >
+                  <ArchiveIcon className="size-3.5" />
+                  Archive Swarm
+                </button>
+              </div>
+            </>,
+          );
+        }
+
+        return null;
+      })() : null}
 
       {/* Floating Right-Click Context Menu for Project Workspaces */}
       {projectContextMenu ? (() => {
