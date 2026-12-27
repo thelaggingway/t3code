@@ -7,6 +7,7 @@ import {
   formatFavoritesForSubagents,
   formatSingleFavoriteInline,
   isCustomReasoningControl,
+  splitCompactModelLabel,
   splitCustomControls,
 } from "./CustomModelPicker";
 import { effortHeatColor } from "./CustomStepSlider";
@@ -93,6 +94,41 @@ describe("CustomModelPicker cross-provider option routing", () => {
       "subagent",
       "chat",
     ]);
+  });
+
+  it("splits Bifrost sub-provider properly even when T3 sets subProvider='bifrost'", () => {
+    expect(
+      splitCompactModelLabel(
+        "Fireworks Nexus/accounts/fireworks/models/deepseek-v4p1-flash-1214",
+        "bifrost/Fireworks Nexus/accounts/fireworks/models/deepseek-v4p1-flash-1214",
+        "bifrost",
+      ),
+    ).toEqual({
+      shortName: "deepseek-v4p1-flash-1214",
+      subProvider: "Fireworks Nexus",
+    });
+
+    expect(
+      splitCompactModelLabel(
+        "Boundless/deepseek/deepseek-v4.1-flash-1017",
+        "bifrost/Boundless/deepseek/deepseek-v4.1-flash-1017",
+        "bifrost",
+      ),
+    ).toEqual({
+      shortName: "deepseek-v4.1-flash-1017",
+      subProvider: "Boundless",
+    });
+
+    expect(
+      splitCompactModelLabel(
+        "Coralbricks/qwen4-35b-a3b-value",
+        "bifrost/Coralbricks/qwen4-35b-a3b-value",
+        "bifrost",
+      ),
+    ).toEqual({
+      shortName: "qwen4-35b-a3b-value",
+      subProvider: "Coralbricks",
+    });
   });
 
   it("updates option values cleanly without dropping sibling options", () => {

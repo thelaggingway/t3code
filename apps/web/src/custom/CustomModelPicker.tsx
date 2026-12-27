@@ -663,17 +663,21 @@ export function splitCompactModelLabel(
   explicitSubProvider?: string | null,
 ): { shortName: string; subProvider: string | null } {
   const cleanedRaw = rawDisplay.trim();
+  const explicitTrim = explicitSubProvider?.trim() || null;
+  const isGenericBifrostSub = explicitTrim?.toLowerCase() === "bifrost";
   const isBifrostSlug = slug.startsWith("bifrost/");
-  const stripped = cleanedRaw.replace(/^bifrost\//i, "");
 
-  // Handle "Provider / model" (from cleaned sync) or "Provider/path/.../model"
+  // Parse from rawDisplay when it has path segments, otherwise fall back to slug
+  const source = cleanedRaw.includes("/") ? cleanedRaw : slug;
+  const stripped = source.replace(/^bifrost\//i, "");
   const parts = stripped
     .split("/")
     .map((p) => p.trim())
     .filter(Boolean);
 
-  if (parts.length >= 2 && (isBifrostSlug || explicitSubProvider)) {
-    const subProvider = explicitSubProvider?.trim() || parts[0] || null;
+  if (parts.length >= 2 && (isBifrostSlug || explicitTrim)) {
+    const subProvider =
+      explicitTrim && !isGenericBifrostSub ? explicitTrim : parts[0] || explicitTrim;
     const rest = parts.slice(1);
     // Drop verbose intermediate segments like `accounts/fireworks/models/` or `deepseek-ai/`
     let startIdx = 0;
@@ -690,12 +694,15 @@ export function splitCompactModelLabel(
   // Fallback for non-Bifrost models that still carry `accounts/fireworks/models/...`
   const fwMatch = /^accounts\/[^/]+\/models\/(.+)$/i.exec(stripped);
   if (fwMatch?.[1]) {
-    return { shortName: fwMatch[1], subProvider: explicitSubProvider?.trim() || "Fireworks" };
+    return {
+      shortName: fwMatch[1],
+      subProvider: explicitTrim && !isGenericBifrostSub ? explicitTrim : "Fireworks",
+    };
   }
 
   return {
     shortName: cleanedRaw,
-    subProvider: explicitSubProvider?.trim() || null,
+    subProvider: explicitTrim,
   };
 }
 
@@ -1305,10 +1312,13 @@ export function CustomModelPickerPanel(props: CustomModelPickerPanelProps) {
           </div>
         ) : (
           groupedSections.map((section, sectionIdx) => (
-            <div key={section.label ?? `sec-${sectionIdx}`} className={cn(sectionIdx > 0 && "mt-2")}>
+            <div key={section.label ?? `sec-${sectionIdx}`} className={cn(sectionIdx > 0 && "mt-2.5")}>
               {section.label ? (
-                <div className="px-2 pb-1 text-2xs font-medium text-muted-foreground">
-                  {section.label}
+                <div className="sticky top-0 z-10 mb-1 flex items-center justify-between border-b border-border/60 bg-popover/95 px-2 py-1 text-2xs font-semibold text-foreground/80 backdrop-blur-sm">
+                  <span className="truncate">{section.label}</span>
+                  <span className="ml-2 shrink-0 font-mono text-3xs font-normal text-muted-foreground">
+                    {section.items.length}
+                  </span>
                 </div>
               ) : null}
               <div className="flex flex-col gap-0.5">
