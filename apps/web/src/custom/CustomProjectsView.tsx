@@ -85,7 +85,7 @@ export function CustomProjectsView({ projectSlug }: { projectSlug: string | null
   // Thread launcher state
   const [prompt, setPrompt] = useState("");
   const [runTarget, setRunTarget] = useState<ProjectExecutionTarget>("host");
-  const [vmSize, setVmSize] = useState<InstaBoxVmSize>("4cpu-8gb");
+  const [vmSize, setVmSize] = useState<InstaBoxVmSize>("2cpu-4gb");
   const [attachContext, setAttachContext] = useState(true);
 
   // Memory tab state
@@ -113,7 +113,7 @@ export function CustomProjectsView({ projectSlug }: { projectSlug: string | null
   const [editInstructions, setEditInstructions] = useState("");
   const [editGoal, setEditGoal] = useState("");
   const [editDefaultTarget, setEditDefaultTarget] = useState<ProjectExecutionTarget>("host");
-  const [editDefaultVmSize, setEditDefaultVmSize] = useState<InstaBoxVmSize>("4cpu-8gb");
+  const [editDefaultVmSize, setEditDefaultVmSize] = useState<InstaBoxVmSize>("2cpu-4gb");
   const [editLeadAlias, setEditLeadAlias] = useState("");
   const [editWorkerAlias, setEditWorkerAlias] = useState("");
 
@@ -244,7 +244,7 @@ export function CustomProjectsView({ projectSlug }: { projectSlug: string | null
       hostProjectId: String(nativeProj.id),
       sentinelProjectName: null,
       defaultTarget: "host",
-      defaultVmSize: "4cpu-8gb",
+      defaultVmSize: "2cpu-4gb",
       instructions: "",
       goal: "",
       knowledgeRefs: [],
@@ -494,6 +494,10 @@ export function CustomProjectsView({ projectSlug }: { projectSlug: string | null
           userPrompt: starterPrompt,
         });
       }
+    }
+
+    if (runTarget === "instabox" && vmSize !== "2cpu-4gb") {
+      starterPrompt = starterPrompt ? `[vm:${vmSize}] ${starterPrompt}` : `[vm:${vmSize}] `;
     }
 
     setPrompt("");

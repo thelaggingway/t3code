@@ -140,7 +140,7 @@ function normalizeProjectConfigs(value: unknown): ProjectWorkspaceConfig[] {
         obj.defaultVmSize === "8cpu-16gb" ||
         obj.defaultVmSize === "16cpu-32gb"
           ? obj.defaultVmSize
-          : "4cpu-8gb",
+          : "2cpu-4gb",
       ...(typeof obj.defaultLeadAlias === "string" && obj.defaultLeadAlias.trim()
         ? { defaultLeadAlias: obj.defaultLeadAlias.trim() }
         : {}),

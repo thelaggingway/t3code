@@ -546,7 +546,7 @@ async function handleCustomApi(req, res, url) {
       sendJson(res, 200, {
         reachable: true,
         hubLabel: d.hub?.label || "InstaBox Ambassador",
-        defaultSize: d.config?.defaultSize || "4cpu-8gb",
+        defaultSize: d.config?.defaultSize || "2cpu-4gb",
         activeSandboxes,
         maxSandboxes: d.config?.maxSandboxes || 12,
         projects: d.projects || {},
@@ -567,7 +567,7 @@ async function handleCustomApi(req, res, url) {
       const body = await readJsonBody(req);
       const name = String(body.name || "").trim();
       const repo = String(body.repo || "").trim();
-      const size = String(body.size || "4cpu-8gb").trim();
+      const size = String(body.size || "2cpu-4gb").trim();
       if (!name || !REPO_PATTERN.test(repo)) {
         sendJson(res, 400, { error: "Invalid name or owner/repo" });
         return true;
@@ -579,6 +579,23 @@ async function handleCustomApi(req, res, url) {
         bake: false,
       });
       sendJson(res, r.ok ? 200 : r.status, r.data || { ok: r.ok, name });
+    } catch (err) {
+      sendJson(res, 502, { error: err instanceof Error ? err.message : "Sentinel call failed" });
+    }
+    return true;
+  }
+
+  if (pathname === "/api/sentinel/thread-size" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req);
+      const threadId = String(body.threadId || "").trim();
+      const size = String(body.size || "2cpu-4gb").trim();
+      if (!threadId) {
+        sendJson(res, 400, { error: "threadId is required" });
+        return true;
+      }
+      const r = await callSentinel("POST", "/api/thread-size", { threadId, size });
+      sendJson(res, r.ok ? 200 : r.status, r.data || { ok: r.ok, threadId, size });
     } catch (err) {
       sendJson(res, 502, { error: err instanceof Error ? err.message : "Sentinel call failed" });
     }

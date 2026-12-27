@@ -200,6 +200,19 @@ export async function registerSentinelProject(input: {
   });
 }
 
+export async function reserveSentinelThreadSize(
+  threadId: string,
+  size: InstaBoxVmSize,
+): Promise<{ ok: boolean; threadId: string; size: InstaBoxVmSize }> {
+  return fetchJson<{ ok: boolean; threadId: string; size: InstaBoxVmSize }>(
+    "/api/sentinel/thread-size",
+    {
+      method: "POST",
+      body: JSON.stringify({ threadId, size }),
+    },
+  );
+}
+
 export async function triggerBifrostSync(): Promise<{ ok: boolean; output: string }> {
   return fetchJson<{ ok: boolean; output: string }>("/api/bifrost/sync", {
     method: "POST",

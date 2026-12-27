@@ -61,10 +61,10 @@ export const PROJECT_COLORS = [
 ] as const;
 
 export const VM_SIZES: ReadonlyArray<{ value: InstaBoxVmSize; label: string }> = [
-  { value: "2cpu-4gb", label: "2 vCPU · 4 GB" },
-  { value: "4cpu-8gb", label: "4 vCPU · 8 GB (Default)" },
+  { value: "2cpu-4gb", label: "2 vCPU · 4 GB (Default)" },
+  { value: "4cpu-8gb", label: "4 vCPU · 8 GB" },
   { value: "8cpu-16gb", label: "8 vCPU · 16 GB" },
-  { value: "16cpu-32gb", label: "16 vCPU · 32 GB" },
+  { value: "16cpu-32gb", label: "16 vCPU · 32 GB (Cap)" },
 ];
 
 export function ProjectIconGlyph({
@@ -100,7 +100,7 @@ export function ProjectCreateModal() {
   const [parentDir, setParentDir] = useState("/home/yash/Project Workspace");
   const [goal, setGoal] = useState("");
   const [defaultTarget, setDefaultTarget] = useState<ProjectExecutionTarget>("host");
-  const [defaultVmSize, setDefaultVmSize] = useState<InstaBoxVmSize>("4cpu-8gb");
+  const [defaultVmSize, setDefaultVmSize] = useState<InstaBoxVmSize>("2cpu-4gb");
   const [registerOnSentinel, setRegisterOnSentinel] = useState(true);
 
   const [browsingDirs, setBrowsingDirs] = useState(false);

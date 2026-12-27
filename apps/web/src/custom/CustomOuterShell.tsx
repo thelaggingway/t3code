@@ -26,6 +26,7 @@ import {
 } from "../terminalUiStateStore";
 import "./summit.css";
 import { CustomComposerModelPicker } from "./CustomComposerModelPicker";
+import { CustomInstaBoxSizePill } from "./CustomInstaBoxSizePill";
 import {
   CUSTOM_VIEWS,
   useCustomViewSignals,
@@ -401,6 +402,7 @@ export function CustomOuterShell() {
       <ProjectCreateModal />
       <SwarmLaunchModal />
       <CustomComposerModelPicker />
+      <CustomInstaBoxSizePill />
       {isNewThread ? (
         <SummitLandingRecents threads={allThreads} environments={environments} />
       ) : null}
