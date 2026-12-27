@@ -358,9 +358,17 @@ async function handleCustomApi(req, res, url) {
         const dirName = repo.split("/")[1];
         const targetDir = path.join(rootPath, dirName);
         if (!fs.existsSync(targetDir)) {
-          const cloneArgs = ["repo", "clone", repo, targetDir];
-          if (branch) cloneArgs.push("--", "--branch", branch);
-          await runCmd("gh", cloneArgs, { timeoutMs: 180_000 });
+          // Use git clone with gh credential helper so forks don't spend 40-60s fetching the entire upstream remote
+          const cloneArgs = [
+            "-c",
+            "credential.helper=",
+            "-c",
+            "credential.helper=!gh auth git-credential",
+            "clone",
+          ];
+          if (branch) cloneArgs.push("--branch", branch);
+          cloneArgs.push(`https://github.com/${repo}.git`, targetDir);
+          await runCmd("git", cloneArgs, { timeoutMs: 180_000 });
         }
         clonedRepos.push({
           repo,
@@ -424,9 +432,16 @@ async function handleCustomApi(req, res, url) {
       const dirName = repo.split("/")[1];
       const targetDir = path.join(rootPath, dirName);
       if (!fs.existsSync(targetDir)) {
-        const cloneArgs = ["repo", "clone", repo, targetDir];
-        if (branch) cloneArgs.push("--", "--branch", branch);
-        await runCmd("gh", cloneArgs, { timeoutMs: 180_000 });
+        const cloneArgs = [
+          "-c",
+          "credential.helper=",
+          "-c",
+          "credential.helper=!gh auth git-credential",
+          "clone",
+        ];
+        if (branch) cloneArgs.push("--branch", branch);
+        cloneArgs.push(`https://github.com/${repo}.git`, targetDir);
+        await runCmd("git", cloneArgs, { timeoutMs: 180_000 });
       }
       sendJson(res, 200, {
         ok: true,
