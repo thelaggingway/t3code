@@ -50,7 +50,11 @@ import { deriveProviderInstanceEntries } from "../providerInstances";
 import { useProjects } from "../state/entities";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../state/server";
 import { useAtomCommand } from "../state/use-atom-command";
-import { CustomModelPickerPanel, CustomPermissionsSliderSection } from "./CustomModelPicker";
+import {
+  CustomModelPickerPanel,
+  CustomPermissionsSliderSection,
+  splitCompactModelLabel,
+} from "./CustomModelPicker";
 import { buildHierarchicalGroupOptions } from "./filterUtils";
 import { reserveSentinelThreadSize, triggerBifrostSync } from "./projectsApi";
 import type { CustomEnvironmentItem, InstaBoxVmSize } from "./types";
@@ -495,7 +499,9 @@ export function HomeLauncher({
   const activeModelDisplay = useMemo(() => {
     if (!resolvedSelection) return "Select model";
     const rawModel = activeProviderEntry?.models.find((m) => m.slug === resolvedSelection.model);
-    return rawModel ? getDisplayModelName(rawModel) : resolvedSelection.model;
+    const raw = rawModel ? getDisplayModelName(rawModel) : resolvedSelection.model;
+    const compact = splitCompactModelLabel(raw, resolvedSelection.model, rawModel?.subProvider);
+    return compact.subProvider ? `${compact.shortName} · ${compact.subProvider}` : compact.shortName;
   }, [resolvedSelection, activeProviderEntry]);
 
   const activePermissionOpt = useMemo(

@@ -625,6 +625,78 @@ interface FlatPickerModel {
   readonly acpRegistryIconUrl?: string | undefined;
   readonly model: ServerProviderModel;
   readonly displayName: string;
+  /** Shortened human-readable name (strips verbose Bifrost/Fireworks path prefixes). */
+  readonly shortName: string;
+  /** Derived Bifrost/aggregator sub-provider label (e.g. "Fireworks Nexus", "Boundless"). */
+  readonly derivedSubProvider: string | null;
+}
+
+const NOISY_VENDOR_SEGMENTS = new Set([
+  "accounts",
+  "models",
+  "fireworks",
+  "deepseek",
+  "deepseek-ai",
+  "moonshotai",
+  "thinkingmachines",
+  "z-ai",
+  "zai",
+  "xiaomi",
+  "amazon",
+  "qwen",
+  "meta-llama",
+  "openai",
+  "anthropic",
+  "google",
+  "mistralai",
+]);
+
+/**
+ * Splits verbose aggregator/Bifrost model labels like
+ * `"Fireworks Nexus/accounts/fireworks/models/deepseek-v4p1-flash-1214"` or
+ * `"Boundless/deepseek/deepseek-v4.1-flash-1017"` into a clean short model name + sub-provider badge,
+ * while preserving the full raw ID for API routing, tooltips, and search.
+ */
+export function splitCompactModelLabel(
+  rawDisplay: string,
+  slug: string,
+  explicitSubProvider?: string | null,
+): { shortName: string; subProvider: string | null } {
+  const cleanedRaw = rawDisplay.trim();
+  const isBifrostSlug = slug.startsWith("bifrost/");
+  const stripped = cleanedRaw.replace(/^bifrost\//i, "");
+
+  // Handle "Provider / model" (from cleaned sync) or "Provider/path/.../model"
+  const parts = stripped
+    .split("/")
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (parts.length >= 2 && (isBifrostSlug || explicitSubProvider)) {
+    const subProvider = explicitSubProvider?.trim() || parts[0] || null;
+    const rest = parts.slice(1);
+    // Drop verbose intermediate segments like `accounts/fireworks/models/` or `deepseek-ai/`
+    let startIdx = 0;
+    while (
+      startIdx < rest.length - 1 &&
+      NOISY_VENDOR_SEGMENTS.has(rest[startIdx]!.toLowerCase())
+    ) {
+      startIdx++;
+    }
+    const shortName = rest.slice(startIdx).join("/") || cleanedRaw;
+    return { shortName, subProvider };
+  }
+
+  // Fallback for non-Bifrost models that still carry `accounts/fireworks/models/...`
+  const fwMatch = /^accounts\/[^/]+\/models\/(.+)$/i.exec(stripped);
+  if (fwMatch?.[1]) {
+    return { shortName: fwMatch[1], subProvider: explicitSubProvider?.trim() || "Fireworks" };
+  }
+
+  return {
+    shortName: cleanedRaw,
+    subProvider: explicitSubProvider?.trim() || null,
+  };
 }
 
 /**
@@ -701,6 +773,8 @@ export function CustomModelPickerPanel(props: CustomModelPickerPanelProps) {
       if (isEntryLocked(entry)) continue;
       const models = modelsForEntry(entry);
       for (const model of models) {
+        const displayName = getDisplayModelName(model);
+        const compact = splitCompactModelLabel(displayName, model.slug, model.subProvider);
         items.push({
           key: providerModelKey(entry.instanceId, model.slug),
           instanceId: entry.instanceId,
@@ -710,7 +784,9 @@ export function CustomModelPickerPanel(props: CustomModelPickerPanelProps) {
           acpRegistryAgentId: entry.acpRegistryAgentId,
           acpRegistryIconUrl: entry.acpRegistryIconUrl,
           model,
-          displayName: getDisplayModelName(model),
+          displayName,
+          shortName: compact.shortName,
+          derivedSubProvider: compact.subProvider,
         });
       }
     }
@@ -756,7 +832,7 @@ export function CustomModelPickerPanel(props: CustomModelPickerPanelProps) {
     const ungrouped: FlatPickerModel[] = [];
     const bySub = new Map<string, FlatPickerModel[]>();
     for (const item of displayedModels) {
-      const sub = item.model.subProvider?.trim();
+      const sub = item.derivedSubProvider?.trim();
       if (!sub) {
         ungrouped.push(item);
       } else {
@@ -1368,7 +1444,20 @@ export function CustomModelPickerPanel(props: CustomModelPickerPanelProps) {
                           />
                         ) : (
                           <>
-                            <span className="min-w-0 truncate">{item.displayName}</span>
+                            <span
+                              className="min-w-0 truncate"
+                              title={item.model.slug !== item.shortName ? item.model.slug : undefined}
+                            >
+                              {item.shortName}
+                            </span>
+                            {item.derivedSubProvider && (query.length > 0 || selectedTab === "favorites") ? (
+                              <span
+                                className="max-w-28 shrink-0 truncate rounded bg-muted px-1.5 py-0.25 text-3xs text-muted-foreground"
+                                title={item.derivedSubProvider}
+                              >
+                                {item.derivedSubProvider}
+                              </span>
+                            ) : null}
                             {favAlias ? (
                               <span className="shrink-0 rounded bg-amber-500/15 px-1 py-0.25 font-mono text-3xs text-amber-500">
                                 @{favAlias}
@@ -1454,9 +1543,31 @@ export function CustomModelPickerPanel(props: CustomModelPickerPanelProps) {
                 iconClassName="size-3.5"
               />
             ) : null}
-            <span className="min-w-0 truncate font-medium text-foreground/90">
-              {activeModelObj ? getDisplayModelName(activeModelObj) : props.activeModel || "Model"}
-            </span>
+            {(() => {
+              const rawLabel = activeModelObj
+                ? getDisplayModelName(activeModelObj)
+                : props.activeModel || "Model";
+              const compactActive = splitCompactModelLabel(
+                rawLabel,
+                props.activeModel,
+                activeModelObj?.subProvider,
+              );
+              return (
+                <>
+                  <span
+                    className="min-w-0 truncate font-medium text-foreground/90"
+                    title={props.activeModel || rawLabel}
+                  >
+                    {compactActive.shortName}
+                  </span>
+                  {compactActive.subProvider ? (
+                    <span className="max-w-28 shrink-0 truncate rounded bg-muted px-1.5 py-0.25 text-3xs text-muted-foreground">
+                      {compactActive.subProvider}
+                    </span>
+                  ) : null}
+                </>
+              );
+            })()}
           </div>
           {activeEffortLevels ? (
             <span className="shrink-0 text-2xs text-muted-foreground">
