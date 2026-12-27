@@ -24,6 +24,7 @@ import type {
   CustomThreadLinkKind,
   CustomThreadStatus,
   HomeWindow,
+  ProjectHubTab,
   ProjectWorkspaceConfig,
   SavedFilterLens,
   SummitDensity,
@@ -225,7 +226,7 @@ interface CustomWorkspaceState {
   setFavoritePreset: (modelKey: string, patch: FavoriteModelPreset | null) => void;
   setActiveSurface: (surface: CustomSurface) => void;
   openHome: () => void;
-  openProjects: (projectSlug?: string | null) => void;
+  openProjects: (projectSlug?: string | null, tab?: ProjectHubTab) => void;
   openProjectCreateModal: () => void;
   closeProjectCreateModal: () => void;
   upsertProjectConfig: (config: ProjectWorkspaceConfig) => void;
@@ -468,8 +469,10 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
         set({ pendingNewChildParentKey }),
       setActiveSurface: (activeSurface) => set({ activeSurface }),
       openHome: () => set({ activeSurface: { kind: "home" } }),
-      openProjects: (projectSlug = null) =>
-        set({ activeSurface: { kind: "projects", projectSlug } }),
+      openProjects: (projectSlug = null, tab) =>
+        set({
+          activeSurface: { kind: "projects", projectSlug, ...(tab ? { tab } : {}) },
+        }),
       openProjectCreateModal: () => set({ projectCreateModalOpen: true }),
       closeProjectCreateModal: () => set({ projectCreateModalOpen: false }),
       upsertProjectConfig: (config) =>

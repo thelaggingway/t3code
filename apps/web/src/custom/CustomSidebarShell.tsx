@@ -7,6 +7,9 @@ import {
   ArchiveIcon,
   ArrowDownIcon,
   ArrowUpIcon,
+  BookOpenIcon,
+  CloudIcon,
+  ServerIcon,
   StickyNoteIcon,
   ArrowRightLeftIcon,
   CopyIcon,
@@ -60,6 +63,7 @@ import {
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { openCommandPalette } from "../commandPaletteBus";
+import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useThreadActions } from "../hooks/useThreadActions";
 import { popOutThread } from "../threadPopoutActions";
 import { useMessages } from "gt-react";
@@ -113,10 +117,12 @@ import {
   resolveThreadActivityMs,
   resolveTimeWindowMs,
 } from "./filterUtils";
+import { fetchAllProjectRepos } from "./projectsApi";
 import type {
   CustomEnvironmentItem,
   CustomThreadItem,
   CustomThreadStatus,
+  ProjectWorkspaceConfig,
 } from "./types";
 import { useCustomWorkspaceStore } from "./workspaceStore";
 
@@ -256,6 +262,7 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
   });
   const location = useLocation();
   const startNewThread = useStartNewThread();
+  const { handleNewThread } = useHandleNewThread();
 
   const {
     sidebarMode,
@@ -265,6 +272,7 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
     summitDensity,
     openProjects,
     openProjectCreateModal,
+    deleteProjectConfig,
     projectConfigs,
     openSpace,
     openSwarm,
@@ -347,6 +355,11 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
     x: number;
     y: number;
   } | null>(null);
+  const [projectContextMenu, setProjectContextMenu] = useState<{
+    slug: string;
+    x: number;
+    y: number;
+  } | null>(null);
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -388,18 +401,24 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
   };
 
   useEffect(() => {
-    if (!contextMenu) return;
+    if (!contextMenu && !projectContextMenu) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setContextMenu(null);
+      if (e.key === "Escape") {
+        setContextMenu(null);
+        setProjectContextMenu(null);
+      }
     };
-    const onClick = () => setContextMenu(null);
+    const onClick = () => {
+      setContextMenu(null);
+      setProjectContextMenu(null);
+    };
     window.addEventListener("keydown", onKey);
     window.addEventListener("click", onClick);
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("click", onClick);
     };
-  }, [contextMenu]);
+  }, [contextMenu, projectContextMenu]);
 
   const realEnvironments = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -2137,30 +2156,60 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
                 {projectConfigs.map((proj) => {
                   const isActive =
                     activeSurface.kind === "projects" && activeSurface.projectSlug === proj.slug;
+                  const openProjMenuAt = (x: number, y: number) => {
+                    setContextMenu(null);
+                    setProjectContextMenu({
+                      slug: proj.slug,
+                      x: Math.min(x, window.innerWidth - 256),
+                      y: Math.min(y, window.innerHeight - 360),
+                    });
+                  };
                   return (
-                    <button
+                    <div
                       key={proj.slug}
-                      type="button"
-                      onClick={() => {
-                        openProjects(proj.slug);
-                        closeMobileIfOpen();
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        openProjMenuAt(e.clientX, e.clientY);
                       }}
                       className={cn(
-                        "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[0.8125rem] transition-colors",
+                        "group flex w-full items-center gap-1 rounded-lg px-2 py-1.5 text-[0.8125rem] transition-colors",
                         isActive
                           ? "bg-sidebar-row-active text-foreground"
                           : "text-foreground/85 hover:bg-sidebar-row-hover hover:text-foreground",
                       )}
                     >
-                      <span
-                        className="size-2 shrink-0 rounded-[3px]"
-                        style={{ backgroundColor: proj.color }}
-                      />
-                      <span className="min-w-0 flex-1 truncate font-medium">{proj.name}</span>
-                      <span className="shrink-0 text-3xs text-muted-foreground">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          openProjects(proj.slug, "threads");
+                          closeMobileIfOpen();
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      >
+                        <span
+                          className="size-2 shrink-0 rounded-[3px]"
+                          style={{ backgroundColor: proj.color }}
+                        />
+                        <span className="min-w-0 flex-1 truncate font-medium">{proj.name}</span>
+                      </button>
+                      <span className="shrink-0 text-3xs text-muted-foreground group-hover:hidden">
                         {proj.repos.length}r
                       </span>
-                    </button>
+                      <button
+                        type="button"
+                        aria-label={`Project options for ${proj.name}`}
+                        title="Project options (or right-click)"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          openProjMenuAt(rect.right + 4, rect.top);
+                        }}
+                        className="hidden size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground group-hover:inline-flex"
+                      >
+                        <MoreHorizontalIcon className="size-3.5" />
+                      </button>
+                    </div>
                   );
                 })}
               </div>
@@ -3116,6 +3165,282 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
       {appearanceMenu.anchor ? (
         <SummitAppearanceMenu anchor={appearanceMenu.anchor} onClose={appearanceMenu.close} />
       ) : null}
+
+      {/* Floating Right-Click Context Menu for Project Workspaces */}
+      {projectContextMenu ? (() => {
+        const proj: ProjectWorkspaceConfig | undefined = projectConfigs.find(
+          (p) => p.slug === projectContextMenu.slug,
+        );
+        if (!proj) return null;
+        const flash = (msg: string) => {
+          setStatusNotice(msg);
+          setTimeout(() => setStatusNotice(null), 2400);
+        };
+        const instaboxEnv =
+          realEnvironments.environments.find(
+            (e) =>
+              e.environmentId !== primaryEnvironmentId &&
+              (/instabox/i.test(e.label ?? "") || /instabox/i.test(e.displayUrl ?? "")),
+          ) ?? null;
+
+        const findProjectForTarget = (target: "host" | "instabox") => {
+          if (target === "instabox") {
+            if (!instaboxEnv) return null;
+            const sentinelKey = (proj.sentinelProjectName ?? proj.slug).toLowerCase();
+            const repoNames = new Set(proj.repos.map((r) => r.dirName.toLowerCase()));
+            return (
+              realProjects.find(
+                (p) =>
+                  p.archivedAt == null &&
+                  p.environmentId === instaboxEnv.environmentId &&
+                  (p.title.toLowerCase() === sentinelKey ||
+                    p.title.toLowerCase() === proj.slug.toLowerCase() ||
+                    repoNames.has(p.title.toLowerCase())),
+              ) ??
+              realProjects.find(
+                (p) => p.archivedAt == null && p.environmentId === instaboxEnv.environmentId,
+              ) ??
+              null
+            );
+          }
+          const normRoot = proj.rootPath.replace(/\/+$/, "").toLowerCase();
+          return (
+            realProjects.find(
+              (p) =>
+                p.archivedAt == null &&
+                proj.hostProjectId &&
+                String(p.id) === proj.hostProjectId,
+            ) ??
+            realProjects.find(
+              (p) =>
+                p.archivedAt == null &&
+                (!primaryEnvironmentId || p.environmentId === primaryEnvironmentId) &&
+                p.workspaceRoot.replace(/\/+$/, "").toLowerCase() === normRoot,
+            ) ??
+            realProjects.find(
+              (p) =>
+                p.archivedAt == null &&
+                (!primaryEnvironmentId || p.environmentId === primaryEnvironmentId),
+            ) ??
+            null
+          );
+        };
+
+        const launchThreadForTarget = (target: "host" | "instabox") => {
+          const nativeProj = findProjectForTarget(target);
+          setProjectContextMenu(null);
+          if (!nativeProj) {
+            flash(
+              target === "instabox"
+                ? "No InstaBox Ambassador project found — link it in Environment tab"
+                : "No Silver Falcon project found for this workspace",
+            );
+            return;
+          }
+          closeSurface();
+          closeMobileIfOpen();
+          const starter =
+            target === "instabox" && proj.defaultVmSize !== "2cpu-4gb"
+              ? { prompt: `[vm:${proj.defaultVmSize}] ` }
+              : undefined;
+          void handleNewThread(scopeProjectRef(nativeProj.environmentId, nativeProj.id), starter);
+        };
+
+        const shortVm = proj.defaultVmSize.replace("cpu-", "/").replace("gb", "");
+
+        return createPortal(
+          <div
+            style={{
+              left: projectContextMenu.x,
+              top: projectContextMenu.y,
+              maxHeight: `calc(100vh - ${projectContextMenu.y}px - 12px)`,
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className="fixed z-[9999] w-60 overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1.5 text-xs text-popover-foreground shadow-2xl [scrollbar-width:thin]"
+          >
+            <div className="flex items-center gap-2 border-b border-border px-2 py-1.5">
+              <span
+                className="size-2.5 shrink-0 rounded-[3px]"
+                style={{ backgroundColor: proj.color }}
+              />
+              <span className="min-w-0 flex-1 truncate text-2xs font-semibold text-foreground">
+                {proj.name}
+              </span>
+              <span className="shrink-0 text-3xs text-muted-foreground">
+                {proj.repos.length}r
+              </span>
+            </div>
+
+            {/* Launch actions */}
+            <div className="py-1">
+              <button
+                type="button"
+                onClick={() => launchThreadForTarget("host")}
+                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+              >
+                <MonitorIcon className="size-3.5 text-muted-foreground" />
+                <span className="flex-1">New Thread · Silver Falcon</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => launchThreadForTarget("instabox")}
+                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+              >
+                <CloudIcon className="size-3.5 text-sky-500" />
+                <span className="flex-1">New Thread · InstaBox</span>
+                <span className="rounded bg-muted px-1 py-0.5 font-mono text-3xs text-muted-foreground">
+                  {shortVm}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setProjectContextMenu(null);
+                  closeMobileIfOpen();
+                  openSwarmLaunchModal({
+                    projectSlug: proj.slug,
+                    groupNote:
+                      [
+                        proj.goal ? `Goal: ${proj.goal}` : null,
+                        proj.instructions ? `Instructions:\n${proj.instructions}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join("\n\n") || null,
+                  });
+                }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+              >
+                <WorkflowIcon className="size-3.5 text-sky-500" />
+                <span>Launch Swarm Space</span>
+              </button>
+            </div>
+
+            {/* Project Hub tabs */}
+            <div className="border-t border-border py-1">
+              <button
+                type="button"
+                onClick={() => {
+                  openProjects(proj.slug, "threads");
+                  setProjectContextMenu(null);
+                  closeMobileIfOpen();
+                }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+              >
+                <FolderKanbanIcon className="size-3.5 text-emerald-500" />
+                <span>Open Project Hub</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  openProjects(proj.slug, "memory");
+                  setProjectContextMenu(null);
+                  closeMobileIfOpen();
+                }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+              >
+                <BookOpenIcon className="size-3.5 text-muted-foreground" />
+                <span>Memory (MEMORY.md)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  openProjects(proj.slug, "environment");
+                  setProjectContextMenu(null);
+                  closeMobileIfOpen();
+                }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+              >
+                <ServerIcon className="size-3.5 text-muted-foreground" />
+                <span>Repos &amp; Environment</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  openProjects(proj.slug, "general");
+                  setProjectContextMenu(null);
+                  closeMobileIfOpen();
+                }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+              >
+                <SettingsIcon className="size-3.5 text-muted-foreground" />
+                <span>Project Settings</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  openProjects(proj.slug, "usage");
+                  setProjectContextMenu(null);
+                  closeMobileIfOpen();
+                }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+              >
+                <ChartNoAxesColumnIcon className="size-3.5 text-muted-foreground" />
+                <span>Usage</span>
+              </button>
+            </div>
+
+            {/* Repo / utility actions */}
+            <div className="border-t border-border py-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setProjectContextMenu(null);
+                  flash(`Fetching ${proj.name} repos…`);
+                  void fetchAllProjectRepos(proj.rootPath)
+                    .then((res) => {
+                      const okCount = res.results.filter((r) => r.ok).length;
+                      flash(`Fetched ${okCount}/${res.results.length} repos in ${proj.name}`);
+                    })
+                    .catch((err) => {
+                      flash(err instanceof Error ? err.message : "Fetch failed");
+                    });
+                }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+              >
+                <RefreshCwIcon className="size-3.5 text-muted-foreground" />
+                <span>Fetch All Repos</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setProjectContextMenu(null);
+                  void navigator.clipboard?.writeText(proj.rootPath).then(
+                    () => flash(`Copied ${proj.rootPath}`),
+                    () => flash(proj.rootPath),
+                  );
+                }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+              >
+                <CopyIcon className="size-3.5 text-muted-foreground" />
+                <span>Copy Workspace Path</span>
+              </button>
+            </div>
+
+            {/* Danger zone */}
+            <div className="border-t border-border pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setProjectContextMenu(null);
+                  if (
+                    window.confirm(
+                      `Remove "${proj.name}" from Projects sidebar? Files in ${proj.rootPath} stay untouched on disk.`,
+                    )
+                  ) {
+                    deleteProjectConfig(proj.slug);
+                    flash(`Removed ${proj.name} from Projects`);
+                  }
+                }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-destructive hover:bg-destructive/10"
+              >
+                <Trash2Icon className="size-3.5" />
+                <span>Remove Project</span>
+              </button>
+            </div>
+          </div>,
+          document.body,
+        );
+      })() : null}
 
       {/* Floating Right-Click Context Menu (Full Native T3 Code + Custom Workspace) */}
       {contextMenu ? (() => {

@@ -45,14 +45,21 @@ import { ThreadTable, useOpenThread } from "./ThreadTable";
 import type {
   InstaBoxVmSize,
   ProjectExecutionTarget,
+  ProjectHubTab,
   ProjectWorkspaceConfig,
 } from "./types";
 import { useCustomThreadsData } from "./useCustomThreadsData";
 import { useCustomWorkspaceStore } from "./workspaceStore";
 
-type ProjectTab = "threads" | "general" | "memory" | "environment" | "usage";
+type ProjectTab = ProjectHubTab;
 
-export function CustomProjectsView({ projectSlug }: { projectSlug: string | null }) {
+export function CustomProjectsView({
+  projectSlug,
+  initialTab,
+}: {
+  projectSlug: string | null;
+  initialTab?: ProjectTab | undefined;
+}) {
   const projectConfigs = useCustomWorkspaceStore((s) => s.projectConfigs);
   const openProjects = useCustomWorkspaceStore((s) => s.openProjects);
   const openProjectCreateModal = useCustomWorkspaceStore((s) => s.openProjectCreateModal);
@@ -74,7 +81,7 @@ export function CustomProjectsView({ projectSlug }: { projectSlug: string | null
     [projectConfigs, projectSlug],
   );
 
-  const [tab, setTab] = useState<ProjectTab>("threads");
+  const [tab, setTab] = useState<ProjectTab>(initialTab ?? "threads");
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -119,7 +126,7 @@ export function CustomProjectsView({ projectSlug }: { projectSlug: string | null
 
   useEffect(() => {
     if (!activeProject) return;
-    setTab("threads");
+    setTab(initialTab ?? "threads");
     setRunTarget(activeProject.defaultTarget);
     setVmSize(activeProject.defaultVmSize);
     setEditName(activeProject.name);
@@ -134,6 +141,10 @@ export function CustomProjectsView({ projectSlug }: { projectSlug: string | null
     setMemoryLoaded(false);
     setMemoryContent("");
   }, [activeProject?.slug]);
+
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
 
   const loadMemory = useCallback(async (rootPath: string) => {
     try {

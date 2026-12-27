@@ -5,10 +5,11 @@ export type SummitDensity = "comfortable" | "compact";
 export type TimeWindowFilter = "all" | "1h" | "6h" | "24h" | "7d" | "custom";
 export type TimeDirection = "within" | "older";
 export type HomeWindow = "6h" | "24h" | "3d" | "all";
+export type ProjectHubTab = "threads" | "general" | "memory" | "environment" | "usage";
 export type CustomSurface =
   | { kind: "chat" }
   | { kind: "home" }
-  | { kind: "projects"; projectSlug?: string | null }
+  | { kind: "projects"; projectSlug?: string | null; tab?: ProjectHubTab }
   | { kind: "space"; groupId: string }
   | { kind: "swarm"; swarmId: string | null };
 

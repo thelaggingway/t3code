@@ -27,7 +27,12 @@ export function CustomMainSurface({ children }: { children: ReactNode }) {
   }
 
   if (activeSurface.kind === "projects") {
-    return <CustomProjectsView projectSlug={activeSurface.projectSlug ?? null} />;
+    return (
+      <CustomProjectsView
+        projectSlug={activeSurface.projectSlug ?? null}
+        initialTab={activeSurface.tab}
+      />
+    );
   }
 
   if (activeSurface.kind === "swarm") {
