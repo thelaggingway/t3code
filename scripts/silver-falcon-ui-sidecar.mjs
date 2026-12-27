@@ -632,7 +632,11 @@ function proxyHttpToT3(req, res) {
       headers,
     },
     (upstreamRes) => {
-      res.writeHead(upstreamRes.statusCode || 502, upstreamRes.headers);
+      const code = upstreamRes.statusCode || 502;
+      if (code >= 400) {
+        console.warn(`[silver-falcon-ui] T3 ${req.method} ${req.url} -> ${code}`);
+      }
+      res.writeHead(code, upstreamRes.headers);
       upstreamRes.pipe(res);
     },
   );
@@ -646,6 +650,34 @@ function proxyHttpToT3(req, res) {
 }
 
 async function serveStatic(req, res, pathname) {
+  // Customize PWA manifest name/short_name so Android WebAPK install shows "T3 Code SF"
+  if (pathname === "/manifest.webmanifest") {
+    const manifestPath = path.join(DIST_DIR, "manifest.webmanifest");
+    const raw = await fsp.readFile(manifestPath, "utf8").catch(() => null);
+    if (raw) {
+      let body = raw;
+      try {
+        const parsed = JSON.parse(raw);
+        parsed.name = "T3 Code (Silver Falcon)";
+        parsed.short_name = "T3 Code SF";
+        body = JSON.stringify(parsed, null, 2);
+      } catch {
+        // fallback to raw manifest
+      }
+      res.writeHead(200, {
+        "Content-Type": "application/manifest+json; charset=utf-8",
+        "Content-Length": Buffer.byteLength(body),
+        "Cache-Control": "no-store, no-cache, must-revalidate",
+      });
+      if (req.method === "HEAD") {
+        res.end();
+        return;
+      }
+      res.end(body);
+      return;
+    }
+  }
+
   const cleanPath = pathname === "/" ? "/index.html" : pathname;
   let target = path.resolve(DIST_DIR, `.${cleanPath}`);
   if (!target.startsWith(path.resolve(DIST_DIR))) {
@@ -658,6 +690,7 @@ async function serveStatic(req, res, pathname) {
   if (!stat || !stat.isFile()) {
     // SPA fallback for client-side routes (unless looking for an asset file with extension)
     if (path.extname(cleanPath) && !cleanPath.endsWith(".html")) {
+      console.warn(`[silver-falcon-ui] Static 404 ${cleanPath}`);
       res.writeHead(404);
       res.end("Not found");
       return;
@@ -676,7 +709,9 @@ async function serveStatic(req, res, pathname) {
   res.writeHead(200, {
     "Content-Type": MIME[ext] || "application/octet-stream",
     "Content-Length": stat.size,
-    "Cache-Control": isImmutable ? "public, max-age=31536000, immutable" : "no-cache",
+    "Cache-Control": isImmutable
+      ? "public, max-age=31536000, immutable"
+      : "no-store, no-cache, must-revalidate",
   });
   if (req.method === "HEAD") {
     res.end();
