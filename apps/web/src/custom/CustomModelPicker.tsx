@@ -30,6 +30,7 @@ import {
   type LucideIcon,
   MessageCircleQuestionIcon,
   PlusIcon,
+  RefreshCwIcon,
   ScrollTextIcon,
   SearchIcon,
   SendIcon,
@@ -602,6 +603,9 @@ export interface CustomModelPickerPanelProps {
   ) => void;
   /** Called when changing an option (effort slider, Fast, Ultracode, ACP select/bool) on the active model. */
   onChangeActiveOptions: (options: ReadonlyArray<ProviderOptionSelection>) => void;
+  /** Optional callback to refresh models across all providers (syncs Bifrost + reloads catalog). */
+  onRefreshModels?: (() => void | Promise<void>) | undefined;
+  refreshingModels?: boolean | undefined;
   /** Optional callback to open provider settings (+ button). */
   onAddProvider?: (() => void) | undefined;
   /** Optional 1-click fallback to T3's stock picker. */
@@ -1044,6 +1048,23 @@ export function CustomModelPickerPanel(props: CustomModelPickerPanelProps) {
             );
           })}
         </div>
+
+        {props.onRefreshModels ? (
+          <button
+            type="button"
+            disabled={props.refreshingModels}
+            onClick={() => {
+              void props.onRefreshModels?.();
+            }}
+            title="Refresh models across all agents (syncs Bifrost + reloads providers)"
+            aria-label="Refresh models"
+            className="flex h-8 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground disabled:opacity-50"
+          >
+            <RefreshCwIcon
+              className={cn("size-3.5", props.refreshingModels && "animate-spin")}
+            />
+          </button>
+        ) : null}
 
         {props.onAddProvider ? (
           <button

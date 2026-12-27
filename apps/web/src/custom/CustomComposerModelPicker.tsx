@@ -39,6 +39,8 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useThreadShell } from "../state/entities";
 import { usePrimaryEnvironment } from "../state/environments";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../state/server";
+import { useAtomCommand } from "../state/use-atom-command";
+import { triggerBifrostSync } from "./projectsApi";
 import {
   CustomModelPickerPanel,
   CustomPermissionsSliderSection,
@@ -122,6 +124,24 @@ function ActiveComposerModelPickerHost(props: {
   );
   const favoritePresets = useCustomWorkspaceStore((s) => s.favoritePresets);
   const setFavoritePreset = useCustomWorkspaceStore((s) => s.setFavoritePreset);
+  const primaryEnvironment = usePrimaryEnvironment();
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
+  const [refreshingModels, setRefreshingModels] = useState(false);
+
+  const handleRefreshModels = useCallback(async () => {
+    if (refreshingModels) return;
+    setRefreshingModels(true);
+    try {
+      if (!primaryEnvironment || primaryEnvironment.environmentId === environmentId) {
+        await triggerBifrostSync().catch(() => {});
+      }
+      await refreshProviders({ environmentId, input: { refreshModels: true } });
+    } finally {
+      setRefreshingModels(false);
+    }
+  }, [refreshingModels, primaryEnvironment, environmentId, refreshProviders]);
 
   const isDraftIdTarget = typeof target === "string";
   const scopedRef: ScopedThreadRef | null = isDraftIdTarget ? null : target;
@@ -439,6 +459,8 @@ function ActiveComposerModelPickerHost(props: {
             onRuntimeModeChange={handleRuntimeModeChange}
             onSelectModel={handleSelectModel}
             onChangeActiveOptions={handleChangeActiveOptions}
+            onRefreshModels={handleRefreshModels}
+            refreshingModels={refreshingModels}
             onAddProvider={() => {
               void navigate({
                 to: "/settings/providers",

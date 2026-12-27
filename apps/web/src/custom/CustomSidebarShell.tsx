@@ -70,6 +70,8 @@ import { useMessages } from "gt-react";
 import { openThreadHandoffDialog } from "../state/threadHandoff";
 import { openThreadWorkspaceDialog } from "../state/threadWorkspace";
 import { environmentThreadShells, threadEnvironment } from "../state/threads";
+import { serverEnvironment } from "../state/server";
+import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useProjects } from "../state/entities";
 import ThreadSidebar, { sidebarProviderEntriesAtom } from "../components/Sidebar";
@@ -263,6 +265,9 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
     reportFailure: false,
   });
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
+    reportFailure: false,
+  });
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
   const location = useLocation();
@@ -3481,15 +3486,22 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
                     type="button"
                     onClick={() => {
                       closeMenu();
-                      flash("Syncing Bifrost models…");
+                      flash("Syncing Bifrost & refreshing models…");
                       void triggerBifrostSync()
-                        .then(() => flash("Bifrost model catalog synced"))
-                        .catch((err) => flash(err instanceof Error ? err.message : "Sync failed"));
+                        .catch(() => {})
+                        .then(() =>
+                          refreshProviders({
+                            environmentId: env.id as EnvironmentId,
+                            input: { refreshModels: true },
+                          }),
+                        )
+                        .then(() => flash("Bifrost synced & provider models refreshed"))
+                        .catch((err) => flash(err instanceof Error ? err.message : "Refresh failed"));
                     }}
                     className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
                   >
                     <RefreshCwIcon className="size-3.5 text-muted-foreground" />
-                    Sync Bifrost Models
+                    Sync Bifrost &amp; Refresh Models
                   </button>
                 )}
                 <button

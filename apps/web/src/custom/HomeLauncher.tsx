@@ -49,9 +49,10 @@ import { getAppModelOptionsForInstance } from "../modelSelection";
 import { deriveProviderInstanceEntries } from "../providerInstances";
 import { useProjects } from "../state/entities";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../state/server";
+import { useAtomCommand } from "../state/use-atom-command";
 import { CustomModelPickerPanel, CustomPermissionsSliderSection } from "./CustomModelPicker";
 import { buildHierarchicalGroupOptions } from "./filterUtils";
-import { reserveSentinelThreadSize } from "./projectsApi";
+import { reserveSentinelThreadSize, triggerBifrostSync } from "./projectsApi";
 import type { CustomEnvironmentItem, InstaBoxVmSize } from "./types";
 import { useCustomWorkspaceStore } from "./workspaceStore";
 
@@ -186,6 +187,10 @@ export function HomeLauncher({
   const [vmSize, setVmSize] = useState<InstaBoxVmSize>("2cpu-4gb");
   const [pickedModel, setPickedModel] = useState<ModelSelection | null>(null);
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(DEFAULT_RUNTIME_MODE);
+  const [refreshingModels, setRefreshingModels] = useState(false);
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
   const [openPopover, setOpenPopover] = useState<
     | { kind: "closed" }
     | { kind: "model"; anchorRect: DOMRect }
@@ -422,6 +427,19 @@ export function HomeLauncher({
       return trimmed ? `${trimmed}\n\n${snippet}\n` : `${snippet}\n`;
     });
   };
+
+  const handleRefreshModels = useCallback(async () => {
+    if (!targetEnvId || refreshingModels) return;
+    setRefreshingModels(true);
+    try {
+      if (!isInstaBoxTarget) {
+        await triggerBifrostSync().catch(() => {});
+      }
+      await refreshProviders({ environmentId: targetEnvId, input: { refreshModels: true } });
+    } finally {
+      setRefreshingModels(false);
+    }
+  }, [targetEnvId, refreshingModels, isInstaBoxTarget, refreshProviders]);
 
   const group = groups.find((candidate) => candidate.id === groupId) ?? null;
 
@@ -777,6 +795,8 @@ export function HomeLauncher({
                   onRuntimeModeChange={setRuntimeMode}
                   onSelectModel={handleSelectModel}
                   onChangeActiveOptions={handleChangeActiveOptions}
+                  onRefreshModels={handleRefreshModels}
+                  refreshingModels={refreshingModels}
                   onAddProvider={() => {
                     closePopover();
                     useCustomWorkspaceStore.getState().closeSurface();
