@@ -125,45 +125,61 @@ export function CustomInstaBoxSizePill() {
       return;
     }
     let rafId = 0;
+    let observedContainer: HTMLElement | null = null;
+    const ro = new ResizeObserver(() => updatePosition());
+
+    const attachContainer = (): HTMLElement | null => {
+      if (observedContainer && observedContainer.isConnected) return observedContainer;
+      const trigger = document.querySelector<HTMLElement>(".group\\/model-trigger");
+      const container = trigger?.closest("form") ?? trigger?.parentElement ?? null;
+      if (container !== observedContainer) {
+        if (observedContainer) ro.unobserve(observedContainer);
+        observedContainer = container;
+        if (container) ro.observe(container);
+      }
+      return container;
+    };
+
     const updatePosition = () => {
-      cancelAnimationFrame(rafId);
+      if (rafId) return;
       rafId = requestAnimationFrame(() => {
-        const trigger = document.querySelector<HTMLElement>(".group\\/model-trigger");
-        const container = trigger?.closest("form") ?? trigger?.parentElement ?? null;
+        rafId = 0;
+        const container = attachContainer();
         if (!container) {
-          setAnchorStyle(null);
+          setAnchorStyle((prev) => (prev === null ? prev : null));
           return;
         }
         const rect = container.getBoundingClientRect();
         if (rect.width === 0 || rect.height === 0) {
-          setAnchorStyle(null);
+          setAnchorStyle((prev) => (prev === null ? prev : null));
           return;
         }
-        setAnchorStyle({
-          right: Math.max(12, Math.round(window.innerWidth - rect.right)),
-          bottom: Math.max(64, Math.round(window.innerHeight - rect.top + 6)),
-        });
+        const nextRight = Math.max(12, Math.round(window.innerWidth - rect.right));
+        const nextBottom = Math.max(64, Math.round(window.innerHeight - rect.top + 6));
+        setAnchorStyle((prev) =>
+          prev && prev.right === nextRight && prev.bottom === nextBottom
+            ? prev
+            : { right: nextRight, bottom: nextBottom },
+        );
       });
     };
 
+    const onBodyMutation = () => {
+      // O(1) skip while the composer form is mounted and tracked by ResizeObserver
+      if (observedContainer && observedContainer.isConnected) return;
+      updatePosition();
+    };
+
     updatePosition();
-    const ro = new ResizeObserver(updatePosition);
-    const mo = new MutationObserver(updatePosition);
-    const trigger = document.querySelector<HTMLElement>(".group\\/model-trigger");
-    const container = trigger?.closest("form");
-    if (container) ro.observe(container);
+    const mo = new MutationObserver(onBodyMutation);
     mo.observe(document.body, { childList: true, subtree: true });
     window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, true);
-    const interval = window.setInterval(updatePosition, 500);
 
     return () => {
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
       ro.disconnect();
       mo.disconnect();
       window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
-      window.clearInterval(interval);
     };
   }, [isInstaBoxDraft, location.pathname]);
 

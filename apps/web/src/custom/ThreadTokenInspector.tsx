@@ -175,9 +175,12 @@ export function ThreadTokenInspector() {
 
   const routeRef = useMemo(() => parseRouteThreadRef(location.pathname), [location.pathname]);
   const projection = useThreadProjection(routeRef);
+  const proj = projection?.projection;
+  const turnItemsPerfKey = open ? proj?.turnItems : proj?.turnItems.length;
   const livePerformance = useMemo(
-    () => computeThreadPerformance(projection?.projection),
-    [projection?.projection],
+    () => computeThreadPerformance(proj),
+    // Skip O(turnItems) recomputation on streaming text deltas while the popover is closed.
+    [proj?.providerTurns, proj?.nodes, proj?.attempts, turnItemsPerfKey],
   );
 
   const activeItem = useMemo(() => {
