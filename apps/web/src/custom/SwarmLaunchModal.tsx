@@ -21,10 +21,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { cn, newThreadId, randomUUID } from "../lib/utils";
-import {
-  useEnvironmentModelPreferences,
-  useToggleEnvironmentModelFavorite,
-} from "../hooks/useSettings";
+import { useSharedModelFavorites } from "./useSharedModelFavorites";
 import { useProjects } from "../state/entities";
 import { useEnvironmentProviders } from "../state/environments";
 import { EMPTY_SERVER_PROVIDERS } from "../state/server";
@@ -75,8 +72,8 @@ function EndpointPickerRow({
 }) {
   const effectiveEnvId = endpoint.environmentId || orchestratorEnvId;
   const effectiveEnvTyped = (effectiveEnvId || null) as EnvironmentId | null;
-  const { favorites: envFavorites } = useEnvironmentModelPreferences(effectiveEnvTyped);
-  const toggleEnvFavorite = useToggleEnvironmentModelFavorite(effectiveEnvTyped);
+  const { favorites: envFavorites, toggleFavorite: toggleEnvFavorite } =
+    useSharedModelFavorites(effectiveEnvTyped);
   const providers =
     providersByEnv.get(effectiveEnvId as EnvironmentId) ?? EMPTY_SERVER_PROVIDERS;
   const resolved = useMemo(
@@ -237,8 +234,8 @@ function WorkerLaneRow({
 }) {
   const effectiveEnvId = lane.environmentId || orchestratorEnvId;
   const effectiveEnvTyped = (effectiveEnvId || null) as EnvironmentId | null;
-  const { favorites: envFavorites } = useEnvironmentModelPreferences(effectiveEnvTyped);
-  const toggleEnvFavorite = useToggleEnvironmentModelFavorite(effectiveEnvTyped);
+  const { favorites: envFavorites, toggleFavorite: toggleEnvFavorite } =
+    useSharedModelFavorites(effectiveEnvTyped);
   const providers =
     providersByEnv.get(effectiveEnvId as EnvironmentId) ?? EMPTY_SERVER_PROVIDERS;
   const resolved = useMemo(
@@ -661,7 +658,7 @@ export function SwarmLaunchModal() {
 
   const selectedEnvProviders =
     providersByEnv.get(selectedEnvId as EnvironmentId) ?? EMPTY_SERVER_PROVIDERS;
-  const { favorites: swarmFavorites } = useEnvironmentModelPreferences(
+  const { favorites: swarmFavorites } = useSharedModelFavorites(
     (selectedEnvId || null) as EnvironmentId | null,
   );
 

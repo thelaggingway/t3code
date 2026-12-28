@@ -29,11 +29,8 @@ import {
   composerTargetKey,
   useComposerDraftStore,
 } from "../composerDraftStore";
-import {
-  useEnvironmentModelPreferences,
-  useEnvironmentSettings,
-  useToggleEnvironmentModelFavorite,
-} from "../hooks/useSettings";
+import { useEnvironmentSettings } from "../hooks/useSettings";
+import { useSharedModelFavorites } from "./useSharedModelFavorites";
 import { getAppModelOptionsForInstance } from "../modelSelection";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useThreadShell } from "../state/entities";
@@ -181,8 +178,7 @@ function ActiveComposerModelPickerHost(props: {
   const providerStatuses =
     useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
   const settings = useEnvironmentSettings(environmentId);
-  const { favorites } = useEnvironmentModelPreferences(environmentId);
-  const toggleFavorite = useToggleEnvironmentModelFavorite(environmentId);
+  const { favorites, toggleFavorite } = useSharedModelFavorites(environmentId);
 
   const activeProjectId =
     draftSession?.projectId ?? serverThread?.projectId ?? null;
@@ -490,7 +486,7 @@ function FavoriteAliasAutocomplete(props: {
   );
   const stickyOptions = useComposerDraftStore((s) => s.stickyOptionsByModelByProvider);
   const favoritePresets = useCustomWorkspaceStore((s) => s.favoritePresets);
-  const { favorites } = useEnvironmentModelPreferences(environmentId);
+  const { favorites } = useSharedModelFavorites(environmentId);
   const [dismissedToken, setDismissedToken] = useState<string | null>(null);
   const [selectedIdx, setSelectedIdx] = useState(0);
 

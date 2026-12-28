@@ -39,11 +39,8 @@ import {
 import { ProjectFavicon } from "../components/ProjectFavicon";
 import { type DraftThreadEnvMode, useComposerDraftStore } from "../composerDraftStore";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import {
-  useEnvironmentModelPreferences,
-  useEnvironmentSettings,
-  useToggleEnvironmentModelFavorite,
-} from "../hooks/useSettings";
+import { useEnvironmentSettings } from "../hooks/useSettings";
+import { useSharedModelFavorites } from "./useSharedModelFavorites";
 import { cn } from "../lib/utils";
 import { getAppModelOptionsForInstance } from "../modelSelection";
 import { deriveProviderInstanceEntries } from "../providerInstances";
@@ -260,8 +257,9 @@ export function HomeLauncher({
       serverEnvironment.providersValueAtom((targetEnvId ?? "") as EnvironmentId),
     ) ?? EMPTY_SERVER_PROVIDERS;
   const settings = useEnvironmentSettings((targetEnvId ?? "") as EnvironmentId);
-  const { favorites } = useEnvironmentModelPreferences((targetEnvId ?? "") as EnvironmentId);
-  const toggleFavorite = useToggleEnvironmentModelFavorite((targetEnvId ?? "") as EnvironmentId);
+  const { favorites, toggleFavorite } = useSharedModelFavorites(
+    (targetEnvId || null) as EnvironmentId | null,
+  );
 
   const instanceEntries = useMemo(
     () => deriveProviderInstanceEntries(providerStatuses),
