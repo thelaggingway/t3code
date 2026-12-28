@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "@tanstack/react-router";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -8,6 +8,7 @@ import {
   GaugeIcon,
   RefreshCwIcon,
   SparklesIcon,
+  TimerIcon,
   XIcon,
 } from "lucide-react";
 
@@ -16,6 +17,13 @@ import { cn } from "../lib/utils";
 import { useCustomThreadsData } from "./useCustomThreadsData";
 import { useCustomWorkspaceStore } from "./workspaceStore";
 import { routeSegments } from "./threadRoute";
+import {
+  computeThreadPerformance,
+  formatDurationMs,
+  formatTps,
+  formatTtftMs,
+  type ThreadPerformanceSummary,
+} from "./turnTelemetry";
 
 interface NormalizedTokenStats {
   threadTitle: string;
@@ -58,10 +66,101 @@ function fmtDuration(ms: number | null | undefined): string {
 
 function parseRouteThreadRef(pathname: string) {
   const parts = routeSegments(pathname);
-  if (parts.length === 2 && parts[0] && parts[1] && parts[0] !== "draft" && parts[0] !== "settings") {
+  if (
+    parts.length === 2 &&
+    parts[0] &&
+    parts[1] &&
+    parts[0] !== "draft" &&
+    parts[0] !== "settings"
+  ) {
     return scopeThreadRef(parts[0] as EnvironmentId, parts[1] as ThreadId);
   }
   return null;
+}
+
+function RunningTurnElapsed({ startedAtMs }: { startedAtMs: number }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  return <span className="text-sky-400">{formatDurationMs(Math.max(0, nowMs - startedAtMs))}</span>;
+}
+
+const TPS_TOOLTIP =
+  "Reported output tokens (including reasoning) divided by total turn duration (including tools and waits).";
+
+function buildDemoPerformance(seed: number, bump: number): ThreadPerformanceSummary {
+  const turns = [
+    {
+      providerTurnId: "demo-turn-3",
+      displayIndex: 3 + bump,
+      ordinal: 3 + bump,
+      status: "completed" as const,
+      model: "demo",
+      startedAtMs: 0,
+      completedAtMs: 14_200,
+      durationMs: 14_200,
+      firstOutputAtMs: 1_300,
+      ttftMs: 1_300,
+      ttftSuppressed: false,
+      outputTokens: 980 + (seed % 5) * 180,
+      reasoningTokens: 310,
+      avgTps: (980 + (seed % 5) * 180) / 14.2,
+      postTtftTps: (980 + (seed % 5) * 180) / 12.9,
+      isRunning: false,
+    },
+    {
+      providerTurnId: "demo-turn-2",
+      displayIndex: 2 + bump,
+      ordinal: 2 + bump,
+      status: "completed" as const,
+      model: "demo",
+      startedAtMs: 0,
+      completedAtMs: 28_600,
+      durationMs: 28_600,
+      firstOutputAtMs: 2_100,
+      ttftMs: 2_100,
+      ttftSuppressed: false,
+      outputTokens: 1_420,
+      reasoningTokens: 480,
+      avgTps: 1_420 / 28.6,
+      postTtftTps: 1_420 / 26.5,
+      isRunning: false,
+    },
+    {
+      providerTurnId: "demo-turn-1",
+      displayIndex: 1 + bump,
+      ordinal: 1 + bump,
+      status: "completed" as const,
+      model: "demo",
+      startedAtMs: 0,
+      completedAtMs: 9_400,
+      durationMs: 9_400,
+      firstOutputAtMs: 950,
+      ttftMs: 950,
+      ttftSuppressed: false,
+      outputTokens: 640,
+      reasoningTokens: 180,
+      avgTps: 640 / 9.4,
+      postTtftTps: 640 / 8.45,
+      isRunning: false,
+    },
+  ];
+  const totalOut = turns.reduce((acc, t) => acc + (t.outputTokens ?? 0), 0);
+  const totalDurSec = turns.reduce((acc, t) => acc + (t.durationMs ?? 0) / 1000, 0);
+  return {
+    turns,
+    totalTurnCount: turns.length,
+    completedTurnCount: turns.length,
+    tpsEligibleTurnCount: turns.length,
+    ttftEligibleTurnCount: turns.length,
+    medianTtftMs: 1_300,
+    medianDurationMs: 14_200,
+    weightedAvgTps: totalDurSec > 0 ? totalOut / totalDurSec : null,
+    latestCompletedTurn: turns[0]!,
+    activeRunningTurn: null,
+  };
 }
 
 export function ThreadTokenInspector() {
@@ -76,6 +175,10 @@ export function ThreadTokenInspector() {
 
   const routeRef = useMemo(() => parseRouteThreadRef(location.pathname), [location.pathname]);
   const projection = useThreadProjection(routeRef);
+  const livePerformance = useMemo(
+    () => computeThreadPerformance(projection?.projection),
+    [projection?.projection],
+  );
 
   const activeItem = useMemo(() => {
     if (routeRef) {
@@ -129,12 +232,9 @@ export function ThreadTokenInspector() {
       if (u || hasAnyTurnUsage) {
         const input = u?.inputTokens ?? (hasAnyTurnUsage ? sumIn : null);
         const cached = u?.cachedInputTokens ?? (hasAnyTurnUsage ? sumCached : null);
-        const uncached =
-          input != null && cached != null ? Math.max(0, input - cached) : input;
+        const uncached = input != null && cached != null ? Math.max(0, input - cached) : input;
         const cacheHitPct =
-          input != null && input > 0 && cached != null
-            ? Math.round((cached / input) * 100)
-            : null;
+          input != null && input > 0 && cached != null ? Math.round((cached / input) * 100) : null;
         const output = u?.outputTokens ?? (hasAnyTurnUsage ? sumOut : null);
         const reasoning =
           u?.reasoningOutputTokens ?? (hasAnyTurnUsage && sumReason > 0 ? sumReason : null);
@@ -145,9 +245,7 @@ export function ThreadTokenInspector() {
         const lastInput = u?.lastInputTokens ?? (hasAnyTurnUsage ? turnLastIn : null);
         const lastCached = u?.lastCachedInputTokens ?? (hasAnyTurnUsage ? turnLastCached : null);
         const lastUncached =
-          lastInput != null && lastCached != null
-            ? Math.max(0, lastInput - lastCached)
-            : lastInput;
+          lastInput != null && lastCached != null ? Math.max(0, lastInput - lastCached) : lastInput;
         const lastOutput = u?.lastOutputTokens ?? (hasAnyTurnUsage ? turnLastOut : null);
         const lastReasoning =
           u?.lastReasoningOutputTokens ?? (hasAnyTurnUsage ? turnLastReason : null);
@@ -167,9 +265,7 @@ export function ThreadTokenInspector() {
           reasoningOutputTokens: reasoning,
           lastUsedTokens:
             u?.lastUsedTokens ??
-            (lastInput != null || lastOutput != null
-              ? (lastInput ?? 0) + (lastOutput ?? 0)
-              : null),
+            (lastInput != null || lastOutput != null ? (lastInput ?? 0) + (lastOutput ?? 0) : null),
           lastInputTokens: lastInput,
           lastCachedInputTokens: lastCached,
           lastUncachedInputTokens: lastUncached,
@@ -248,10 +344,19 @@ export function ThreadTokenInspector() {
       toolUses: 4 + (seed % 8) + demoTurnBump * 2,
       durationMs: 3_400 + (seed % 6) * 850,
       autoCompactThreshold: 160_000,
-      costLabel: `$${((uncached * 0.000003) + (cached * 0.0000003) + (output * 0.000015)).toFixed(4)}`,
+      costLabel: `$${(uncached * 0.000003 + cached * 0.0000003 + output * 0.000015).toFixed(4)}`,
       isDemo: true,
     };
   }, [activeItem, projection, demoTurnBump, previewSample]);
+
+  const performance: ThreadPerformanceSummary = useMemo(() => {
+    if (!activeItem) return livePerformance;
+    if (activeItem.isDemo || previewSample) {
+      const seed = activeItem.key.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+      return buildDemoPerformance(seed, demoTurnBump);
+    }
+    return livePerformance;
+  }, [activeItem, previewSample, demoTurnBump, livePerformance]);
 
   if (!stats) return null;
 
@@ -259,6 +364,7 @@ export function ThreadTokenInspector() {
     stats.maxTokens && stats.maxTokens > 0
       ? Math.min(100, Math.round((stats.usedTokens / stats.maxTokens) * 100))
       : null;
+  const latestAvgTps = performance.latestCompletedTurn?.avgTps ?? null;
 
   return (
     <div className="relative">
@@ -271,7 +377,7 @@ export function ThreadTokenInspector() {
             ? "bg-primary/20 text-primary"
             : "text-foreground/85 hover:bg-accent hover:text-foreground",
         )}
-        title="Per-thread token & telemetry breakdown"
+        title="Per-thread token & performance telemetry breakdown"
       >
         <GaugeIcon className="size-3 text-sky-400" />
         <span className="tabular-nums">
@@ -284,10 +390,18 @@ export function ThreadTokenInspector() {
             · {stats.cacheHitPct}% cached
           </span>
         ) : null}
+        {latestAvgTps != null ? (
+          <span
+            className="hidden text-3xs tabular-nums text-sky-400/90 lg:inline"
+            title={TPS_TOOLTIP}
+          >
+            · {formatTps(latestAvgTps)} tok/s
+          </span>
+        ) : null}
       </button>
 
       {open ? (
-        <div className="fixed right-3 bottom-9 z-50 w-80 rounded-xl border border-border bg-popover p-3 text-xs text-popover-foreground shadow-2xl">
+        <div className="fixed right-3 bottom-9 z-50 w-96 max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-popover p-3 text-xs text-popover-foreground shadow-2xl">
           <div className="mb-2 flex items-start justify-between gap-2 border-b border-border pb-2">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 font-semibold text-foreground">
@@ -321,9 +435,7 @@ export function ThreadTokenInspector() {
               <div
                 className={cn(
                   "h-full rounded-full transition-all",
-                  pct != null && pct >= 80
-                    ? "bg-amber-400"
-                    : "bg-sky-400",
+                  pct != null && pct >= 80 ? "bg-amber-400" : "bg-sky-400",
                 )}
                 style={{ width: `${pct ?? 0}%` }}
               />
@@ -421,9 +533,134 @@ export function ThreadTokenInspector() {
             </>
           ) : (
             <div className="rounded-lg border border-border bg-muted/25 px-2.5 py-2 text-2xs text-muted-foreground">
-              Detailed input/output/cache breakdown is not reported by this provider (context window only).
+              Detailed input/output/cache breakdown is not reported by this provider (context window
+              only).
             </div>
           )}
+
+          {/* Performance (Timing & Turn-Averaged Throughput) */}
+          {performance.totalTurnCount > 0 ? (
+            <div className="mt-2.5 rounded-lg border border-border bg-muted/25 p-2">
+              <div className="mb-1.5 flex items-center justify-between gap-2 text-2xs font-medium text-muted-foreground">
+                <span className="inline-flex items-center gap-1" title={TPS_TOOLTIP}>
+                  <TimerIcon className="size-3 text-sky-400" />
+                  Performance
+                </span>
+                <span
+                  className="font-normal tabular-nums text-muted-foreground"
+                  title="Turns with complete provider-reported output tokens out of completed root turns"
+                >
+                  TPS: {performance.tpsEligibleTurnCount}/{performance.completedTurnCount} turns
+                </span>
+              </div>
+
+              <div className="mb-2 grid grid-cols-3 gap-1.5 tabular-nums">
+                <div
+                  className="rounded-md border border-border/60 bg-background/40 px-2 py-1"
+                  title="Median approximate time to first output across completed root turns"
+                >
+                  <div className="text-3xs text-muted-foreground">Med ≈TTFT</div>
+                  <div className="font-medium text-foreground">
+                    {formatTtftMs(performance.medianTtftMs)}
+                  </div>
+                </div>
+                <div
+                  className="rounded-md border border-border/60 bg-background/40 px-2 py-1"
+                  title="Median total duration across completed root turns"
+                >
+                  <div className="text-3xs text-muted-foreground">Med Dur</div>
+                  <div className="font-medium text-foreground">
+                    {formatDurationMs(performance.medianDurationMs)}
+                  </div>
+                </div>
+                <div
+                  className="rounded-md border border-border/60 bg-background/40 px-2 py-1"
+                  title={TPS_TOOLTIP}
+                >
+                  <div className="text-3xs text-muted-foreground">Avg tok/s</div>
+                  <div className="font-medium text-sky-400">
+                    {formatTps(performance.weightedAvgTps)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="max-h-40 overflow-y-auto rounded-md border border-border/50 bg-background/30">
+                <table className="w-full border-collapse text-2xs tabular-nums">
+                  <thead className="sticky top-0 bg-popover/95 text-3xs text-muted-foreground">
+                    <tr className="border-b border-border/60">
+                      <th className="px-1.5 py-1 text-left font-medium">Turn</th>
+                      <th
+                        className="px-1.5 py-1 text-right font-medium"
+                        title="Approximate time to first assistant, reasoning, or plan item"
+                      >
+                        ≈TTFT
+                      </th>
+                      <th className="px-1.5 py-1 text-right font-medium">Dur</th>
+                      <th className="px-1.5 py-1 text-right font-medium">Out</th>
+                      <th className="px-1.5 py-1 text-right font-medium" title={TPS_TOOLTIP}>
+                        tok/s
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {performance.turns.map((row) => {
+                      const tpsTitle = [
+                        row.model ? `Model: ${row.model}` : null,
+                        row.postTtftTps != null
+                          ? `Post-TTFT: ${formatTps(row.postTtftTps)} tok/s`
+                          : null,
+                        row.reasoningTokens != null && row.reasoningTokens > 0
+                          ? `Includes ${fmtTokens(row.reasoningTokens)} reasoning`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ");
+                      return (
+                        <tr
+                          key={row.providerTurnId}
+                          className="border-b border-border/30 last:border-b-0 hover:bg-accent/40"
+                        >
+                          <td className="px-1.5 py-1 text-left text-muted-foreground">
+                            #{row.displayIndex}
+                            {row.isRunning ? (
+                              <span className="ml-1 inline-block size-1.5 rounded-full bg-sky-400 align-middle" />
+                            ) : null}
+                          </td>
+                          <td
+                            className="px-1.5 py-1 text-right"
+                            title={
+                              row.ttftSuppressed
+                                ? "Suppressed: earlier output items may be folded in history"
+                                : undefined
+                            }
+                          >
+                            {formatTtftMs(row.ttftMs)}
+                          </td>
+                          <td className="px-1.5 py-1 text-right">
+                            {row.isRunning && row.startedAtMs != null ? (
+                              <RunningTurnElapsed startedAtMs={row.startedAtMs} />
+                            ) : (
+                              formatDurationMs(row.durationMs)
+                            )}
+                          </td>
+                          <td className="px-1.5 py-1 text-right">{fmtTokens(row.outputTokens)}</td>
+                          <td
+                            className={cn(
+                              "px-1.5 py-1 text-right font-medium",
+                              row.avgTps != null ? "text-sky-400" : "text-muted-foreground",
+                            )}
+                            title={tpsTitle || undefined}
+                          >
+                            {row.isRunning ? "…" : formatTps(row.avgTps)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
 
           {stats.isDemo ? (
             <div className="mt-2 flex items-center justify-between text-2xs text-muted-foreground">
