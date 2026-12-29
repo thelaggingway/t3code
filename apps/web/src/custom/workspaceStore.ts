@@ -28,6 +28,7 @@ import {
 } from "./demoData";
 import { cloneCustomFilters, DEFAULT_CUSTOM_FILTERS, normalizeFilters } from "./filterUtils";
 import type {
+  AmpSurfaceTab,
   CustomGroup,
   CustomLabel,
   CustomSidebarFilters,
@@ -101,6 +102,7 @@ interface CustomWorkspaceState {
   filtersExpanded: boolean;
   zenMode: boolean;
   customModelPickerEnabled: boolean;
+  showExternalAmpInSidebar: boolean;
   favoritePresets: Record<string, FavoriteModelPreset>;
   activeSurface: CustomSurface;
   returnToCanvasAvailable: boolean;
@@ -143,6 +145,7 @@ interface CustomWorkspaceState {
   parentByThreadKey: Record<string, string>;
   threadLinks: CustomThreadLink[];
   collapsedParents: Record<string, boolean>;
+  expandedParents: Record<string, boolean>;
   collapsedSections: Record<string, boolean>;
   pinnedOverrides: Record<string, boolean>;
   demoThreads: CustomThreadItem[];
@@ -159,12 +162,15 @@ interface CustomWorkspaceState {
   setFiltersExpanded: (expanded: boolean) => void;
   setZenMode: (enabled: boolean) => void;
   setCustomModelPickerEnabled: (enabled: boolean) => void;
+  setShowExternalAmpInSidebar: (enabled: boolean) => void;
   setFavoritePreset: (modelKey: string, patch: FavoriteModelPreset | null) => void;
   setActiveSurface: (surface: CustomSurface) => void;
   openHome: () => void;
   openFeed: () => void;
   openCanvas: () => void;
-  openAmp: (threadId?: string | null) => void;
+  openAmp: (
+    opts?: string | null | { tab?: AmpSurfaceTab; threadId?: string | null },
+  ) => void;
   openCapy: (threadId?: string | null) => void;
   openHoplite: (threadId?: string | null) => void;
   openSpace: (groupId: string) => void;
@@ -286,6 +292,7 @@ interface CustomWorkspaceState {
   removeThreadLink: (linkId: string) => void;
   removeThreadLinksBetween: (keyA: string, keyB: string) => void;
   toggleParentCollapsed: (parentKey: string) => void;
+  collapseAllParents: () => void;
   toggleSectionCollapsed: (sectionKey: string) => void;
   setAllSectionsCollapsed: (keys: string[], collapsed: boolean) => void;
   togglePinOverride: (threadKey: string, currentPinned: boolean) => void;
@@ -315,6 +322,7 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
       filtersExpanded: false,
       zenMode: false,
       customModelPickerEnabled: true,
+      showExternalAmpInSidebar: true,
       favoritePresets: {},
       activeSurface: { kind: "chat" },
       returnToCanvasAvailable: false,
@@ -357,6 +365,7 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
       parentByThreadKey: {},
       threadLinks: [],
       collapsedParents: {},
+      expandedParents: {},
       collapsedSections: {},
       pinnedOverrides: {},
       demoThreads: createInitialDemoThreads(),
@@ -373,6 +382,8 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
       setZenMode: (zenMode) => set({ zenMode }),
       setCustomModelPickerEnabled: (customModelPickerEnabled) =>
         set({ customModelPickerEnabled }),
+      setShowExternalAmpInSidebar: (showExternalAmpInSidebar) =>
+        set({ showExternalAmpInSidebar }),
       setFavoritePreset: (modelKey, patch) =>
         set((state) => {
           const next = { ...state.favoritePresets };
@@ -481,10 +492,27 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
           activeSurface: { kind: "canvas" },
           returnToCanvasAvailable: false,
         }),
-      openAmp: (threadId = null) =>
-        set({
-          activeSurface: { kind: "amp", threadId },
-          returnToCanvasAvailable: false,
+      openAmp: (opts) =>
+        set((state) => {
+          const prev = state.activeSurface.kind === "amp" ? state.activeSurface : null;
+          if (typeof opts === "string" || opts === null) {
+            return {
+              activeSurface: {
+                kind: "amp",
+                tab: opts ? "threads" : (prev?.tab ?? "home"),
+                threadId: opts,
+              },
+              returnToCanvasAvailable: false,
+            };
+          }
+          return {
+            activeSurface: {
+              kind: "amp",
+              tab: opts?.tab ?? prev?.tab ?? (opts?.threadId ? "threads" : "home"),
+              threadId: opts?.threadId !== undefined ? opts.threadId : (prev?.threadId ?? null),
+            },
+            returnToCanvasAvailable: false,
+          };
         }),
       openCapy: (threadId = null) =>
         set({
@@ -1096,12 +1124,15 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
         })),
 
       toggleParentCollapsed: (parentKey) =>
-        set((state) => ({
-          collapsedParents: {
-            ...state.collapsedParents,
-            [parentKey]: !state.collapsedParents[parentKey],
-          },
-        })),
+        set((state) => {
+          const nextExpanded = !state.expandedParents[parentKey];
+          const next = { ...state.expandedParents };
+          if (nextExpanded) next[parentKey] = true;
+          else delete next[parentKey];
+          return { expandedParents: next };
+        }),
+
+      collapseAllParents: () => set({ expandedParents: {} }),
 
       toggleSectionCollapsed: (sectionKey) =>
         set((state) => ({
@@ -1117,6 +1148,7 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
           for (const k of keys) nextSections[k] = collapsed;
           return {
             collapsedSections: nextSections,
+            ...(collapsed ? { expandedParents: {} } : {}),
             groups: state.groups.map((g) => ({ ...g, collapsed })),
           };
         }),
@@ -1314,6 +1346,10 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
           summitHome: readSummitLayout(persisted.summitHome, summitLayout),
           summitDensity: persisted.summitDensity === "compact" ? "compact" : "comfortable",
           filters: normalizeFilters(persisted.filters ?? currentState.filters),
+          expandedParents:
+            persisted.expandedParents && typeof persisted.expandedParents === "object"
+              ? persisted.expandedParents
+              : {},
           savedLenses: mergedLenses,
           canvasFilters: normalizeFilters(persisted.canvasFilters ?? currentState.canvasFilters),
           canvasSavedLenses: Array.isArray(persisted.canvasSavedLenses)
@@ -1339,13 +1375,15 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
         moreViewsOpen: state.moreViewsOpen,
         demoMode: state.demoMode,
         customModelPickerEnabled: state.customModelPickerEnabled,
+        showExternalAmpInSidebar: state.showExternalAmpInSidebar,
         favoritePresets: state.favoritePresets,
         groups: state.groups,
         labels: state.labels,
         threadLabels: state.threadLabels,
         parentByThreadKey: state.parentByThreadKey,
         threadLinks: state.threadLinks,
-        collapsedParents: state.collapsedParents,
+        filters: state.filters,
+        expandedParents: state.expandedParents,
         collapsedSections: state.collapsedSections,
         openTabKeys: state.openTabKeys,
         activeTabKey: state.activeTabKey,

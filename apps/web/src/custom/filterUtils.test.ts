@@ -5,8 +5,11 @@ import {
   computeCanvasVisibleThreadSets,
   DEFAULT_CUSTOM_FILTERS,
   deriveCustomThreadStatus,
+  isAmpCustomThread,
   isVisibleSidebarRoot,
+  matchesAmpScopeFilter,
   matchesTimeWindow,
+  normalizeFilters,
   passesStatusConstraint,
   resolveThreadActivityMs,
 } from "./filterUtils";
@@ -339,5 +342,47 @@ describe("computeCanvasVisibleThreadSets", () => {
     });
 
     expect(visibleThreads.map((t) => t.key)).toEqual([projBThread.key]);
+  });
+});
+
+describe("Amp sidebar filter helpers", () => {
+  it("identifies native ACP Amp threads and external Amp threads accurately", () => {
+    const codexThread = makeThread({
+      key: "env-1:codex",
+      status: "idle",
+      providerInstanceId: "codex",
+    });
+    const acpAmpThread = makeThread({
+      key: "env-1:amp-acp",
+      status: "idle",
+      providerInstanceId: "acpRegistry_amp",
+    });
+    const externalAmpThread = makeThread({
+      key: "amp-cloud:T-123",
+      status: "working",
+      providerInstanceId: "acpRegistry_amp",
+      isAmpExternal: true,
+      ampThreadId: "T-123",
+    });
+
+    expect(isAmpCustomThread(codexThread)).toBe(false);
+    expect(isAmpCustomThread(acpAmpThread)).toBe(true);
+    expect(isAmpCustomThread(externalAmpThread)).toBe(true);
+
+    expect(matchesAmpScopeFilter(codexThread, "all")).toBe(true);
+    expect(matchesAmpScopeFilter(acpAmpThread, "all")).toBe(true);
+    expect(matchesAmpScopeFilter(externalAmpThread, "all")).toBe(true);
+
+    expect(matchesAmpScopeFilter(codexThread, "exclude")).toBe(true);
+    expect(matchesAmpScopeFilter(acpAmpThread, "exclude")).toBe(false);
+    expect(matchesAmpScopeFilter(externalAmpThread, "exclude")).toBe(false);
+
+    expect(matchesAmpScopeFilter(codexThread, "only")).toBe(false);
+    expect(matchesAmpScopeFilter(acpAmpThread, "only")).toBe(true);
+    expect(matchesAmpScopeFilter(externalAmpThread, "only")).toBe(true);
+
+    expect(normalizeFilters({ ampScope: "only" }).ampScope).toBe("only");
+    expect(normalizeFilters({ ampScope: "exclude" }).ampScope).toBe("exclude");
+    expect(normalizeFilters({}).ampScope).toBe("all");
   });
 });

@@ -8,6 +8,8 @@ export type TimeWindowFilter = "all" | "1h" | "6h" | "24h" | "7d" | "custom";
 export type TimeDirection = "within" | "older";
 export type HomeWindow = "6h" | "24h" | "3d" | "all";
 export type FeedPresetTab = "forYou" | "needsYou" | "working" | "idle" | "all";
+export type AmpSidebarFilter = "all" | "exclude" | "only";
+export type AmpSurfaceTab = "home" | "threads" | "activity" | "projects";
 export type CustomSurface =
   | { kind: "chat" }
   | { kind: "home" }
@@ -16,7 +18,7 @@ export type CustomSurface =
   | { kind: "space"; groupId: string }
   | { kind: "council"; councilId: string | null }
   | { kind: "swarm"; swarmId: string | null }
-  | { kind: "amp"; threadId?: string | null }
+  | { kind: "amp"; tab?: AmpSurfaceTab; threadId?: string | null }
   | { kind: "capy"; threadId?: string | null }
   | { kind: "hoplite"; threadId?: string | null };
 
@@ -60,6 +62,11 @@ export interface CustomThreadItem {
   activeProviderThreadId?: string | null;
   modelSlug?: string | null;
   isDemo?: boolean;
+  isAmpExternal?: boolean;
+  ampThreadId?: string | null;
+  ampExecutor?: "orb" | "local" | null;
+  ampSubtitle?: string | null;
+  ampLabels?: string[];
 }
 
 export interface CustomGroup {
@@ -92,6 +99,7 @@ export interface CustomSidebarFilters {
   timeWindow: TimeWindowFilter;
   timeDirection: TimeDirection;
   customHours: string; // e.g. "3", "12", "30m", "3d"
+  ampScope?: AmpSidebarFilter;
 }
 
 export interface SavedFilterLens {

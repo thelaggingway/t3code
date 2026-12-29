@@ -48,7 +48,12 @@ export function CustomMainSurface({ children }: { children: ReactNode }) {
   }
 
   if (activeSurface.kind === "amp") {
-    return <CustomAmpView initialThreadId={activeSurface.threadId ?? null} />;
+    return (
+      <CustomAmpView
+        initialTab={activeSurface.tab}
+        initialThreadId={activeSurface.threadId ?? null}
+      />
+    );
   }
 
   if (activeSurface.kind === "capy") {

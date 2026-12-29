@@ -38,6 +38,7 @@ import {
   type LucideIcon,
   MonitorIcon,
   MoreHorizontalIcon,
+  OrbitIcon,
   PinIcon,
   PlusIcon,
   SearchIcon,
@@ -108,18 +109,18 @@ import {
   type BulkEligibilityResult,
   buildHierarchicalGroupOptions,
   collectVisibleSidebarThreadKeys,
-  deriveCustomThreadStatus,
   expandGroupFilterIds,
   filterBulkEligibleThreads,
   formatTimeFilterChip,
   getLabelBadgeStyle,
   isVisibleSidebarRoot,
+  matchesAmpScopeFilter,
   matchesTimeWindow,
+  normalizeFilters,
   passesStatusConstraint,
-  resolveAutoGroupId,
-  resolveThreadActivityMs,
   resolveTimeWindowMs,
 } from "./filterUtils";
+import { useCustomThreadsData } from "./useCustomThreadsData";
 import type {
   CustomEnvironmentItem,
   CustomThreadItem,
@@ -284,6 +285,9 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
     openSwarm,
     openSwarmOverview,
     openSwarmLaunchModal,
+    openAmp,
+    showExternalAmpInSidebar,
+    setShowExternalAmpInSidebar,
     swarms,
     closeSurface,
     openGroupContextPicker,
@@ -294,7 +298,7 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
     labels,
     threadLabels,
     parentByThreadKey,
-    collapsedParents,
+    expandedParents,
     collapsedSections,
     pinnedOverrides,
     demoThreads,
@@ -440,95 +444,14 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
     );
   };
 
-  const showDemo = demoMode;
-
-  const environments: CustomEnvironmentItem[] = useMemo(() => {
-    const primaryId = primaryEnvironmentId ? String(primaryEnvironmentId) : null;
-    const real: CustomEnvironmentItem[] = realEnvironments.environments.map((env) => {
-      const id = String(env.environmentId);
-      return {
-        id,
-        label: env.label || id,
-        device: env.displayUrl || env.label || id,
-        connected: connectedEnvIds.includes(env.environmentId),
-        isPrimary: primaryId !== null && id === primaryId,
-      };
-    });
-    real.sort((a, b) => {
-      if (a.isPrimary && !b.isPrimary) return -1;
-      if (!a.isPrimary && b.isPrimary) return 1;
-      if (a.connected && !b.connected) return -1;
-      if (!a.connected && b.connected) return 1;
-      return a.label.localeCompare(b.label);
-    });
-    if (showDemo) {
-      return [...real, ...createInitialDemoEnvironments()];
-    }
-    return real;
-  }, [realEnvironments, primaryEnvironmentId, connectedEnvIds, showDemo]);
-
-  const envMap = useMemo(
-    () => new Map(environments.map((e) => [e.id, e])),
-    [environments],
-  );
-
-  const projectMap = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const p of realProjects) {
-      m.set(`${p.environmentId}:${p.id}`, p.title);
-      m.set(String(p.id), p.title);
-    }
-    return m;
-  }, [realProjects]);
-
-  const allThreads: CustomThreadItem[] = useMemo(() => {
-    const real: CustomThreadItem[] = realShells
-      .filter((s) => !s.deletedAt)
-      .map((s) => {
-        const envId = String(s.environmentId);
-        const key = `${envId}:${s.id}`;
-        const env = envMap.get(envId);
-        const nativeParentKey = s.delegatedFrom
-          ? `${s.delegatedFrom.environmentId}:${s.delegatedFrom.threadId}`
-          : s.lineage?.parentThreadId
-            ? `${envId}:${s.lineage.parentThreadId}`
-            : s.forkedFrom && "threadId" in s.forkedFrom
-              ? `${envId}:${s.forkedFrom.threadId}`
-              : null;
-        const basePinned = Boolean(s.pinnedAt);
-        const pinned = key in pinnedOverrides ? Boolean(pinnedOverrides[key]) : basePinned;
-        return {
-          key,
-          id: String(s.id),
-          environmentId: envId,
-          environmentLabel: env?.label ?? envId,
-          deviceLabel: env?.device ?? envId,
-          projectId: String(s.projectId),
-          projectName:
-            projectMap.get(`${envId}:${s.projectId}`) ??
-            projectMap.get(String(s.projectId)) ??
-            String(s.projectId),
-          title: s.title || "Untitled thread",
-          branch: s.branch,
-          status: deriveCustomThreadStatus(s),
-          hasPendingApproval: s.hasPendingApprovals || s.hasPendingUserInput,
-          pinned,
-          updatedAtMs: resolveThreadActivityMs(s),
-          nativeParentKey,
-          providerInstanceId: String(s.runtime?.providerInstanceId ?? s.modelSelection.instanceId),
-          isDemo: false,
-        };
-      });
-
-    const demo: CustomThreadItem[] = showDemo
-      ? demoThreads.map((t) => ({
-          ...t,
-          pinned: t.key in pinnedOverrides ? Boolean(pinnedOverrides[t.key]) : t.pinned,
-        }))
-      : [];
-
-    return [...real, ...demo];
-  }, [realShells, showDemo, demoThreads, envMap, projectMap, pinnedOverrides]);
+  const {
+    showDemo,
+    environments,
+    allThreads,
+    groupOfThread,
+    effectiveParentByKey: effectiveParentOf,
+    effectiveLabelsOfThread,
+  } = useCustomThreadsData();
 
   const viewSignals = useCustomViewSignals(allThreads);
   const [routeEnvironmentId, routeThreadId] = routeSegments(location.pathname);
@@ -538,18 +461,6 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
     () => new Map(allThreads.map((t) => [t.key, t])),
     [allThreads],
   );
-
-  // Effective parent map (manual override wins over native parent)
-  const effectiveParentOf = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const t of allThreads) {
-      const parent = parentByThreadKey[t.key] ?? t.nativeParentKey;
-      if (parent && parent !== t.key && threadByKey.has(parent)) {
-        map.set(t.key, parent);
-      }
-    }
-    return map;
-  }, [allThreads, parentByThreadKey, threadByKey]);
 
   const childrenByParent = useMemo(() => {
     const map = new Map<string, CustomThreadItem[]>();
@@ -566,60 +477,6 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
     }
     return map;
   }, [allThreads, effectiveParentOf]);
-
-  // Direct + inherited + auto-matched group membership
-  const groupOfThread = useMemo(() => {
-    const direct = new Map<string, string>();
-    for (const g of groups) {
-      for (const k of g.memberThreadKeys) {
-        direct.set(k, g.id);
-      }
-    }
-    const resolved = new Map<string, string>(direct);
-    for (const t of allThreads) {
-      if (resolved.has(t.key)) continue;
-      let cur = effectiveParentOf.get(t.key);
-      const seen = new Set<string>([t.key]);
-      while (cur && !seen.has(cur)) {
-        seen.add(cur);
-        const gid = direct.get(cur);
-        if (gid) {
-          resolved.set(t.key, gid);
-          break;
-        }
-        cur = effectiveParentOf.get(cur);
-      }
-      if (!resolved.has(t.key)) {
-        const autoId = resolveAutoGroupId(t, groups);
-        if (autoId) resolved.set(t.key, autoId);
-      }
-    }
-    return resolved;
-  }, [groups, allThreads, effectiveParentOf]);
-
-  // Direct + inherited labels for nested child threads
-  const effectiveLabelsOfThread = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const t of allThreads) {
-      const own = threadLabels[t.key] ?? [];
-      if (own.length > 0) {
-        map.set(t.key, own);
-        continue;
-      }
-      let cur = effectiveParentOf.get(t.key);
-      const seen = new Set<string>([t.key]);
-      while (cur && !seen.has(cur)) {
-        seen.add(cur);
-        const pLabels = threadLabels[cur];
-        if (pLabels && pLabels.length > 0) {
-          map.set(t.key, pLabels);
-          break;
-        }
-        cur = effectiveParentOf.get(cur);
-      }
-    }
-    return map;
-  }, [allThreads, threadLabels, effectiveParentOf]);
 
   const labelById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
 
@@ -639,12 +496,16 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
     if (filters.groupIds.length > 0) n++;
     if (filters.labelIds.length > 0) n++;
     if (filters.statuses.length > 0) n++;
+    if (filters.ampScope && filters.ampScope !== "all") n++;
     if (resolveTimeWindowMs(filters.timeWindow, filters.customHours) !== null) n++;
     return n;
   }, [filters]);
 
   const matchesFilter = (t: CustomThreadItem): boolean => {
     if (!passesStatusConstraint(t.status, filters.statuses)) {
+      return false;
+    }
+    if (!matchesAmpScopeFilter(t, filters.ampScope)) {
       return false;
     }
     if (filters.environmentIds.length > 0 && !filters.environmentIds.includes(t.environmentId)) {
@@ -871,6 +732,11 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
     groups.some((g) => !g.collapsed);
 
   const openThread = (t: CustomThreadItem, opts?: { asTab?: boolean }) => {
+    if (t.isAmpExternal && t.ampThreadId) {
+      closeMobileIfOpen();
+      openAmp({ tab: "threads", threadId: t.ampThreadId });
+      return;
+    }
     closeSurface();
     closeMobileIfOpen();
     if (opts?.asTab) {
@@ -920,17 +786,28 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
       filteredKeySet.has(c.key),
     );
     const hasChildren = showChildren && children.length > 0;
-    const isCollapsed = Boolean(collapsedParents[t.key]);
-    const isSelected = t.isDemo
-      ? selectedDemoThreadKey === t.key
-      : t.key === routeThreadKey;
+    const hasSearchQuery = filters.query.trim().length > 0;
+    const isCollapsed = !expandedParents[t.key] && !hasSearchQuery;
+    const hasActiveHiddenChild =
+      hasChildren &&
+      isCollapsed &&
+      children.some((c) => c.status === "working" || c.hasPendingApproval);
+    const isSelected = t.isAmpExternal
+      ? activeSurface.kind === "amp" && activeSurface.threadId === t.ampThreadId
+      : t.isDemo
+        ? selectedDemoThreadKey === t.key
+        : activeSurface.kind === "chat" && t.key === routeThreadKey;
     const tLabelIds = effectiveLabelsOfThread.get(t.key) ?? [];
     const currentGroupId = groupOfThread.get(t.key) ?? null;
     const currentParentKey = effectiveParentOf.get(t.key) ?? null;
     const isMenuOpen = menuThreadKey === t.key;
+    const primaryEnvStr = primaryEnvironmentId ? String(primaryEnvironmentId) : null;
     const provider =
       (t.providerInstanceId
-        ? providerEntriesByEnv.get(t.environmentId)?.get(t.providerInstanceId as never)
+        ? providerEntriesByEnv.get(t.environmentId)?.get(t.providerInstanceId as never) ??
+          (primaryEnvStr
+            ? providerEntriesByEnv.get(primaryEnvStr)?.get(t.providerInstanceId as never)
+            : null)
         : null) ?? null;
     const state = threadStateLabel(t);
     // Skip what the surrounding section, or a single machine, already says.
@@ -1069,6 +946,22 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
                 {state ? (
                   <span className={cn("shrink-0 font-medium", state.className)}>{state.text}</span>
                 ) : null}
+                {t.ampExecutor === "orb" ? (
+                  <span
+                    className="inline-flex shrink-0 items-center gap-0.5 rounded-[5px] border border-orange-500/30 bg-orange-500/10 px-1 text-3xs leading-3.5 font-semibold text-orange-600 dark:text-orange-400"
+                    title={t.isAmpExternal ? "Amp Cloud Orb (click to view or import to T3 ACP)" : "Amp Orb (T3 ACP)"}
+                  >
+                    <OrbitIcon className="size-2.5" />
+                    Orb
+                  </span>
+                ) : t.isAmpExternal ? (
+                  <span
+                    className="shrink-0 rounded-[5px] border border-border bg-muted/60 px-1 text-3xs leading-3.5 font-medium text-muted-foreground"
+                    title="Amp Cloud thread (click to view or import to T3 ACP)"
+                  >
+                    Amp
+                  </span>
+                ) : null}
                 {place ? <span className="min-w-0 truncate">{place}</span> : null}
                 {threadLabelItems.map((label) => (
                   <span
@@ -1100,6 +993,9 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
               <ChevronRightIcon
                 className={cn("size-3 transition-transform", !isCollapsed && "rotate-90")}
               />
+              {hasActiveHiddenChild ? (
+                <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
+              ) : null}
               {children.length}
             </button>
           ) : null}
@@ -1480,7 +1376,10 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
       id: String(project.id),
       branch: latestByProject.get(String(project.id))?.branch ?? null,
       threadCount: threadsByProject.get(String(project.id)) ?? 0,
-      machine: environments.length > 1 ? (envMap.get(String(project.environmentId))?.label ?? null) : null,
+      machine:
+        environments.length > 1
+          ? (environments.find((e) => e.id === String(project.environmentId))?.label ?? null)
+          : null,
       updatedAtMs: latestByProject.get(String(project.id))?.updatedAtMs ?? 0,
     }))
     .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
@@ -1805,7 +1704,9 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
               onSelect={resetFilters}
             />
             {savedLenses.map((lens) => {
-              const isMatch = JSON.stringify(lens.filters) === JSON.stringify(filters);
+              const isMatch =
+                JSON.stringify(normalizeFilters(lens.filters)) ===
+                JSON.stringify(normalizeFilters(filters));
               return (
                 <LensTab
                   key={lens.id}
@@ -1858,6 +1759,50 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
                 </button>
               );
             })}
+          </div>
+
+          {/* Amp Filter (Include / Exclude / Only) + Cloud Amp toggle */}
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <div className="inline-flex items-center gap-0.5 rounded border border-border bg-background/80 p-0.5 text-2xs">
+              <OrbitIcon className="mx-1 size-3 shrink-0 text-orange-500" />
+              {(
+                [
+                  { id: "all", label: "Include Amp" },
+                  { id: "exclude", label: "Exclude Amp" },
+                  { id: "only", label: "Amp Only" },
+                ] as const
+              ).map((opt) => {
+                const active = (filters.ampScope ?? "all") === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setFilter("ampScope", opt.id)}
+                    className={cn(
+                      "rounded px-1.5 py-0.5 font-medium transition-colors",
+                      active
+                        ? "bg-(--summit-soft) font-semibold text-(--summit-accent)"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowExternalAmpInSidebar(!showExternalAmpInSidebar)}
+              className={cn(
+                "rounded border px-1.5 py-0.5 text-2xs font-medium transition-colors",
+                showExternalAmpInSidebar
+                  ? "border-orange-500/35 bg-orange-500/10 text-orange-600 dark:text-orange-400"
+                  : "border-border text-muted-foreground hover:text-foreground",
+              )}
+              title="Toggle surfacing Amp Cloud/Desktop threads alongside T3 ACP threads in the main sidebar"
+            >
+              {showExternalAmpInSidebar ? "Cloud Amp: On" : "Cloud Amp: Off"}
+            </button>
           </div>
 
           {/* Time window filter: Row 1 (Last | Older than + custom hrs), Row 2 (quick presets) */}
@@ -2054,6 +1999,11 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
           {filters.statuses.length > 0 ? (
             <span className="rounded bg-primary/15 px-1.5 py-0.5 text-primary">
               {filters.statuses.join(" + ")}
+            </span>
+          ) : null}
+          {filters.ampScope && filters.ampScope !== "all" ? (
+            <span className="rounded bg-orange-500/15 px-1.5 py-0.5 text-orange-600 dark:text-orange-400">
+              {filters.ampScope === "only" ? "Amp only" : "Exclude Amp"}
             </span>
           ) : null}
           {resolveTimeWindowMs(filters.timeWindow, filters.customHours) !== null ? (
@@ -3311,9 +3261,10 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
         const ctGroupId = groupOfThread.get(ct.key) ?? null;
         const ctParentKey = effectiveParentOf.get(ct.key) ?? null;
         const ctLabels = threadLabels[ct.key] ?? [];
-        const realRef = !ct.isDemo
-          ? scopeThreadRef(ct.environmentId as EnvironmentId, ct.id as ThreadId)
-          : null;
+        const realRef =
+          !ct.isDemo && !ct.isAmpExternal
+            ? scopeThreadRef(ct.environmentId as EnvironmentId, ct.id as ThreadId)
+            : null;
         const flash = (msg: string) => {
           setStatusNotice(msg);
           setTimeout(() => setStatusNotice(null), 2200);
@@ -3333,7 +3284,67 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
             </div>
 
             {/* Section 1: Window & Triage (matches stock T3 Code) */}
-            <div className="py-1">
+            {ct.isAmpExternal && ct.ampThreadId ? (
+              <div className="py-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    openThread(ct);
+                    setContextMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left font-medium text-orange-600 hover:bg-accent dark:text-orange-400"
+                >
+                  <OrbitIcon className="size-3.5" />
+                  Open in Amp View
+                </button>
+                <a
+                  href={`https://ampcode.com/threads/${encodeURIComponent(ct.ampThreadId)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => setContextMenu(null)}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <ExternalLinkIcon className="size-3.5 text-muted-foreground" />
+                  Open on ampcode.com
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    togglePinOverride(ct.key, ct.pinned);
+                    setContextMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <PinIcon className="size-3.5 text-muted-foreground" />
+                  {ct.pinned ? "Unpin locally" : "Pin locally"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(ct.ampThreadId ?? ct.id);
+                    flash("Copied Amp Thread ID");
+                    setContextMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <CopyIcon className="size-3.5 text-muted-foreground" />
+                  Copy Amp Thread ID
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilter("ampScope", "only");
+                    setContextMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <FilterIcon className="size-3.5 text-muted-foreground" />
+                  Filter: Amp Only
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="py-1">
               <button
                 type="button"
                 onClick={() => {
@@ -3512,26 +3523,30 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
                 Filter by {ct.environmentLabel}
               </button>
             </div>
+              </>
+            )}
 
             {/* Section 3: Custom Workspace (Nested Threads, Groups, Labels) */}
             <div className="border-t border-border py-1">
-              <button
-                type="button"
-                onClick={() => {
-                  if (!ct.isDemo) {
-                    setPendingNewChildParentKey(ct.key);
-                    startNativeNewThread();
-                  } else {
-                    setNewThreadEnvId(ct.environmentId);
-                    setNewThreadModal({ open: true, parentKey: ct.key, groupId: ctGroupId });
-                  }
-                  setContextMenu(null);
-                }}
-                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-primary hover:bg-accent"
-              >
-                <CornerDownRightIcon className="size-3.5" />
-                + New nested child thread
-              </button>
+              {!ct.isAmpExternal ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!ct.isDemo) {
+                      setPendingNewChildParentKey(ct.key);
+                      startNativeNewThread();
+                    } else {
+                      setNewThreadEnvId(ct.environmentId);
+                      setNewThreadModal({ open: true, parentKey: ct.key, groupId: ctGroupId });
+                    }
+                    setContextMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-primary hover:bg-accent"
+                >
+                  <CornerDownRightIcon className="size-3.5" />
+                  + New nested child thread
+                </button>
+              ) : null}
               {ctParentKey ? (
                 <button
                   type="button"
@@ -3615,6 +3630,8 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
             </div>
 
             {/* Section 4: Copy & Settings */}
+            {!ct.isAmpExternal ? (
+              <>
             <div className="border-t border-border py-1">
               <button
                 type="button"
@@ -3705,6 +3722,8 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
                 Delete
               </button>
             </div>
+              </>
+            ) : null}
           </div>,
           document.body,
         );

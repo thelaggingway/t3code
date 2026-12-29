@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "../lib/utils";
+import { useAmpStore } from "./ampStore";
 import type { CustomSurface, CustomThreadItem } from "./types";
 import { useCustomWorkspaceStore } from "./workspaceStore";
 
@@ -141,6 +142,7 @@ export function useCustomViewSignals(
 ): Partial<Record<CustomViewKind, CustomViewSignal>> {
   const swarms = useCustomWorkspaceStore((s) => s.swarms);
   const councils = useCustomWorkspaceStore((s) => s.councils);
+  const ampThreads = useAmpStore((s) => s.threads);
   return useMemo(() => {
     const signals: Partial<Record<CustomViewKind, CustomViewSignal>> = {};
 
@@ -174,8 +176,21 @@ export function useCustomViewSignals(
     if (deliberating) {
       signals.council = { tone: "live", count: null, title: "Council deliberating" };
     }
+
+    const ampWorking = ampThreads.filter(
+      (t) => t.agentState?.state === "working" || t.agentState?.state === "awaiting_approval",
+    ).length;
+    if (ampWorking > 0) {
+      const ampWaiting = ampThreads.some((t) => t.agentState?.state === "awaiting_approval");
+      signals.amp = {
+        tone: ampWaiting ? "wait" : "live",
+        count: ampWorking,
+        title: `${ampWorking} active Amp thread${ampWorking === 1 ? "" : "s"}`,
+      };
+    }
+
     return signals;
-  }, [threads, swarms, councils]);
+  }, [threads, swarms, councils, ampThreads]);
 }
 
 export function ViewSignalBadge({

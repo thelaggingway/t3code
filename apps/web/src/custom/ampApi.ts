@@ -36,7 +36,11 @@ export interface AmpLocalConfig {
   autoPoll: boolean;
   pollWorkingSec: number;
   pollIdleSec: number;
+  /** When true (and browser token is empty), route via :3774/api/amp-proxy using host-side ~/.secrets/amp-api-token. */
+  useServerToken?: boolean;
 }
+
+export type AmpApiAuthConfig = Pick<AmpLocalConfig, "token" | "baseUrl" | "useServerToken">;
 
 export const DEFAULT_AMP_LOCAL_CONFIG: AmpLocalConfig = {
   token: "",
@@ -44,6 +48,7 @@ export const DEFAULT_AMP_LOCAL_CONFIG: AmpLocalConfig = {
   autoPoll: true,
   pollWorkingSec: 4,
   pollIdleSec: 30,
+  useServerToken: true,
 };
 
 export interface AmpActorIdentity {
@@ -113,6 +118,30 @@ export interface AmpRawMessage {
 export interface AmpThreadMessagesResponse {
   messages: AmpRawMessage[];
   nextCursor?: string;
+  eventCursor?: string | number;
+}
+
+export interface AmpPendingApproval {
+  toolCallID: string;
+  toolName: string;
+  args?: unknown;
+  reason?: string;
+  context?: string;
+  subagentToolName?: string;
+  parentToolCallID?: string;
+  createdAt?: string;
+}
+
+export interface AmpTailLoadResult {
+  messages: AmpRawMessage[];
+  /** Zero-based offset of the earliest loaded message in the thread (0 = start of thread). */
+  startOffset: number;
+  /** Zero-based offset right after the latest loaded message. */
+  endOffset: number;
+  /** Event log cursor for real-time SSE `/threads/{id}/events?cursor=...`. */
+  eventCursor: string | number | undefined;
+  /** True when offset-based backward loading is available for earlier messages. */
+  hasEarlier: boolean;
 }
 
 export interface AmpAttachmentRef {
@@ -225,7 +254,127 @@ export function resolveAmpProxyPrefix(): string | null {
   ) {
     return "http://127.0.0.1:3774/api/amp-proxy";
   }
+  // Behind Cloudflare Tunnel / reverse proxy serving the :3774 sidecar on standard HTTPS (e.g. t3-sf.wyrdwerk.dev)
+  if (proto === "https:") {
+    return "/api/amp-proxy";
+  }
   return null;
+}
+
+export function resolveAmpCliApiPrefix(): string | null {
+  const proxy = resolveAmpProxyPrefix();
+  if (!proxy) return null;
+  return proxy.replace(/\/api\/amp-proxy$/, "/api/amp-cli");
+}
+
+export interface AmpCliStatus {
+  ampInstalled: boolean;
+  ampVersion: string | null;
+  ampCliLoggedIn: boolean;
+  ampProxyInstalled: boolean;
+  hasServerToken: boolean;
+  defaultBaseUrl: string;
+}
+
+export interface AmpCliProject {
+  id: string;
+  name: string;
+  namespace: string;
+  slug: string;
+  description: string;
+  repositoryURL: string;
+}
+
+export interface AmpCliProfile {
+  name: string;
+  id: string;
+  detail: string;
+}
+
+export interface AmpCliCatalog {
+  projects: AmpCliProject[];
+  profiles: AmpCliProfile[];
+  orbSizes: string[];
+  cached?: boolean;
+}
+
+export interface AmpCliThreadInfo {
+  ok: boolean;
+  id: string;
+  webUrl: string;
+  title?: string | null;
+  agentMode?: string | null;
+  executorType?: string | null;
+  workspaceID?: string | null;
+  projectID?: string | null;
+  visibility?: string | null;
+  statusMessage?: string | null;
+  lastKnownAgentState?: string | null;
+  modelPin?: unknown;
+  error?: string;
+}
+
+export interface AmpWorkspaceProject {
+  id: string;
+  name: string;
+  slug?: string;
+  namespace?: string;
+  description?: string;
+  repositoryURL?: string;
+  visibility?: string;
+  threadCount?: number;
+  memberCount?: number;
+  updatedAt?: string;
+  scope?: "workspace" | "personal";
+}
+
+export async function fetchAmpCliStatus(): Promise<AmpCliStatus | null> {
+  const prefix = resolveAmpCliApiPrefix();
+  if (!prefix) return null;
+  try {
+    const res = await fetch(`${prefix}/status`, { cache: "no-store" });
+    if (!res.ok) return null;
+    return (await res.json()) as AmpCliStatus;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveAmpServerToken(token: string): Promise<{ ok: boolean; hasServerToken: boolean }> {
+  const prefix = resolveAmpCliApiPrefix();
+  if (!prefix) throw new Error("Sidecar /api/amp-cli is unavailable.");
+  const res = await fetch(`${prefix}/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; hasServerToken?: boolean; error?: string };
+  if (!res.ok) throw new Error(data.error || `Failed to save token (${res.status})`);
+  return { ok: Boolean(data.ok), hasServerToken: Boolean(data.hasServerToken) };
+}
+
+export async function fetchAmpCliCatalog(refresh = false): Promise<AmpCliCatalog | null> {
+  const prefix = resolveAmpCliApiPrefix();
+  if (!prefix) return null;
+  try {
+    const res = await fetch(`${prefix}/catalog${refresh ? "?refresh=1" : ""}`, { cache: "no-store" });
+    if (!res.ok) return null;
+    return (await res.json()) as AmpCliCatalog;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAmpCliThreadInfo(threadId: string): Promise<AmpCliThreadInfo | null> {
+  const prefix = resolveAmpCliApiPrefix();
+  if (!prefix) return null;
+  try {
+    const res = await fetch(`${prefix}/thread-info?id=${encodeURIComponent(threadId)}`, { cache: "no-store" });
+    if (!res.ok) return null;
+    return (await res.json()) as AmpCliThreadInfo;
+  } catch {
+    return null;
+  }
 }
 
 export function ampThreadWebUrl(baseUrl: string, threadId: string): string {
@@ -333,24 +482,27 @@ export function getAmpCapabilities(actor: AmpActorIdentity | null) {
 }
 
 async function ampFetchJson<T>(
-  config: Pick<AmpLocalConfig, "token" | "baseUrl">,
+  config: AmpApiAuthConfig & { useServerToken?: boolean },
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
   const token = config.token.trim();
-  if (!token) {
+  const proxyPrefix = resolveAmpProxyPrefix();
+  const allowServerToken = Boolean(proxyPrefix && config.useServerToken);
+  if (!token && !allowServerToken) {
     throw new AmpApiError("Amp access token is not configured.", 401, "missing_token");
   }
 
   const headers = new Headers(init.headers);
-  headers.set("Authorization", `Bearer ${token}`);
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
   if (init.body !== undefined && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
   const cleanBase = normalizeAmpBaseUrl(config.baseUrl);
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
-  const proxyPrefix = resolveAmpProxyPrefix();
 
   let res: Response;
   if (proxyPrefix) {
@@ -362,6 +514,13 @@ async function ampFetchJson<T>(
         headers: proxyHeaders,
       });
     } catch {
+      if (!token) {
+        throw new AmpApiError(
+          "Sidecar /api/amp-proxy is unreachable and no local browser token is configured.",
+          0,
+          "network_error",
+        );
+      }
       // Fall back to direct request if :3774 proxy is not running on this machine
       try {
         res = await fetch(ampApiUrl(cleanBase, cleanPath), {
@@ -434,7 +593,7 @@ async function ampFetchJson<T>(
 }
 
 export async function fetchAmpActor(
-  config: Pick<AmpLocalConfig, "token" | "baseUrl">,
+  config: AmpApiAuthConfig,
   signal?: AbortSignal,
 ): Promise<AmpActorIdentity> {
   const res = await ampFetchJson<AmpActorResponse>(config, "/actor", {
@@ -444,8 +603,32 @@ export async function fetchAmpActor(
   return res.actor;
 }
 
+export async function listAmpWorkspaceProjects(
+  config: AmpApiAuthConfig,
+  signal?: AbortSignal,
+): Promise<AmpWorkspaceProject[]> {
+  try {
+    const res = await ampFetchJson<{ projects?: AmpWorkspaceProject[]; data?: AmpWorkspaceProject[] }>(
+      config,
+      "/workspace/projects?limit=100",
+      { method: "GET", signal: signal ?? null },
+    );
+    const arr = Array.isArray(res?.projects)
+      ? res.projects
+      : Array.isArray(res?.data)
+        ? res.data
+        : [];
+    return arr.map((p) => ({
+      ...p,
+      scope: p.scope ?? "workspace",
+    }));
+  } catch {
+    return [];
+  }
+}
+
 export async function listAmpUserThreads(
-  config: Pick<AmpLocalConfig, "token" | "baseUrl">,
+  config: AmpApiAuthConfig,
   opts?: { limit?: number | undefined; cursor?: string | undefined; signal?: AbortSignal | undefined },
 ): Promise<AmpListThreadsResponse> {
   const params = new URLSearchParams();
@@ -460,7 +643,7 @@ export async function listAmpUserThreads(
 }
 
 export async function listAmpWorkspaceThreads(
-  config: Pick<AmpLocalConfig, "token" | "baseUrl">,
+  config: AmpApiAuthConfig,
   opts?: {
     limit?: number | undefined;
     cursor?: string | undefined;
@@ -485,7 +668,7 @@ export async function listAmpWorkspaceThreads(
 }
 
 export async function fetchAmpThreadMetadata(
-  config: Pick<AmpLocalConfig, "token" | "baseUrl">,
+  config: AmpApiAuthConfig,
   threadId: string,
   signal?: AbortSignal,
 ): Promise<AmpThread> {
@@ -497,7 +680,7 @@ export async function fetchAmpThreadMetadata(
 }
 
 export async function fetchAmpThreadMessages(
-  config: Pick<AmpLocalConfig, "token" | "baseUrl">,
+  config: AmpApiAuthConfig,
   threadId: string,
   opts?: { limit?: number | undefined; cursor?: string | undefined; signal?: AbortSignal | undefined },
 ): Promise<AmpThreadMessagesResponse> {
@@ -564,7 +747,7 @@ export function mergeAmpRawMessages(
  * tail-only resumption via `startCursor` + `initialMessages`.
  */
 export async function streamAmpThreadMessages(
-  config: Pick<AmpLocalConfig, "token" | "baseUrl">,
+  config: AmpApiAuthConfig,
   threadId: string,
   opts?: {
     initialMessages?: readonly AmpRawMessage[] | undefined;
@@ -630,8 +813,276 @@ export async function streamAmpThreadMessages(
   return finalState;
 }
 
+export function encodeAmpOffsetCursor(offset: number): string {
+  const safe = Math.max(0, Math.floor(offset));
+  return btoa(`offset:${safe}`);
+}
+
+export function decodeAmpOffsetCursor(cursor: string | undefined): number | null {
+  if (!cursor) return null;
+  try {
+    const decoded = atob(cursor);
+    const m = /^offset:(\d+)$/.exec(decoded);
+    if (!m?.[1]) return null;
+    const n = Number.parseInt(m[1], 10);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Loads ONLY the latest `pageSize` messages of an Amp thread in 1 fast request
+ * using Amp's `offset:<N>` cursor (`~250ms` even on 2,000-message threads),
+ * instead of paginating forward from message 0.
+ */
+export async function fetchAmpThreadTailMessages(
+  config: AmpApiAuthConfig,
+  threadId: string,
+  opts?: {
+    knownMessageCount?: number | undefined;
+    pageSize?: number | undefined;
+    signal?: AbortSignal | undefined;
+  },
+): Promise<AmpTailLoadResult> {
+  const pageSize = Math.max(10, Math.min(100, opts?.pageSize ?? 30));
+  let totalCount =
+    typeof opts?.knownMessageCount === "number" && opts.knownMessageCount >= 0
+      ? opts.knownMessageCount
+      : -1;
+
+  if (totalCount < 0) {
+    try {
+      const meta = await fetchAmpThreadMetadata(config, threadId, opts?.signal);
+      totalCount = meta.stats?.messageCount ?? 0;
+    } catch {
+      totalCount = 0;
+    }
+  }
+
+  let startOffset = totalCount > pageSize ? totalCount - pageSize : 0;
+  let cursor: string | undefined = startOffset > 0 ? encodeAmpOffsetCursor(startOffset) : undefined;
+  let messages: AmpRawMessage[] = [];
+  let eventCursor: string | number | undefined;
+
+  // Fetch from startOffset to the true tail (normally 1 request; at most 3 if stats.messageCount lagged slightly)
+  for (let hop = 0; hop < 4; hop++) {
+    const res = await fetchAmpThreadMessages(config, threadId, {
+      limit: pageSize + 15,
+      cursor,
+      signal: opts?.signal,
+    });
+    if (res.eventCursor !== undefined) eventCursor = res.eventCursor;
+    const batch = res.messages ?? [];
+    messages = mergeAmpRawMessages(messages, batch);
+
+    if (!res.nextCursor) {
+      // If stats.messageCount was larger than actual messages and returned empty, retry from 0
+      if (hop === 0 && batch.length === 0 && startOffset > 0) {
+        startOffset = 0;
+        cursor = undefined;
+        continue;
+      }
+      break;
+    }
+
+    const nextOff = decodeAmpOffsetCursor(res.nextCursor);
+    if (nextOff !== null && hop === 0 && batch.length >= pageSize) {
+      // Keep advancing to true tail; if still far behind, jump closer to the end
+      cursor = res.nextCursor;
+    } else {
+      cursor = res.nextCursor;
+    }
+  }
+
+  const endOffset = startOffset + messages.length;
+  return {
+    messages,
+    startOffset,
+    endOffset,
+    eventCursor,
+    hasEarlier: startOffset > 0,
+  };
+}
+
+/**
+ * Loads the preceding `pageSize` messages strictly before `beforeOffset`
+ * when the user scrolls up toward the top of an Amp thread.
+ */
+export async function fetchAmpThreadEarlierMessages(
+  config: AmpApiAuthConfig,
+  threadId: string,
+  beforeOffset: number,
+  opts?: { pageSize?: number | undefined; signal?: AbortSignal | undefined },
+): Promise<{ messages: AmpRawMessage[]; startOffset: number; hasEarlier: boolean }> {
+  const safeBefore = Math.max(0, Math.floor(beforeOffset));
+  if (safeBefore <= 0) {
+    return { messages: [], startOffset: 0, hasEarlier: false };
+  }
+  const pageSize = Math.max(10, Math.min(100, opts?.pageSize ?? 30));
+  const prevOffset = Math.max(0, safeBefore - pageSize);
+  const limit = safeBefore - prevOffset;
+
+  const res = await fetchAmpThreadMessages(config, threadId, {
+    limit,
+    cursor: prevOffset > 0 ? encodeAmpOffsetCursor(prevOffset) : undefined,
+    signal: opts?.signal,
+  });
+
+  return {
+    messages: res.messages ?? [],
+    startOffset: prevOffset,
+    hasEarlier: prevOffset > 0,
+  };
+}
+
+export async function interruptAmpThread(
+  config: AmpApiAuthConfig,
+  threadId: string,
+): Promise<void> {
+  await ampFetchJson<unknown>(
+    config,
+    `/threads/${encodeURIComponent(threadId)}/interrupt`,
+    { method: "POST" },
+  );
+}
+
+export async function resolveAmpThreadApproval(
+  config: AmpApiAuthConfig,
+  threadId: string,
+  toolCallID: string,
+  decision: "approve" | "deny",
+  feedback?: string,
+): Promise<void> {
+  await ampFetchJson<unknown>(
+    config,
+    `/threads/${encodeURIComponent(threadId)}/approvals/${encodeURIComponent(toolCallID)}`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        decision,
+        ...(feedback ? { feedback } : {}),
+      }),
+    },
+  );
+}
+
+export interface AmpThreadEventHandlers {
+  onMessage?: (message: AmpRawMessage) => void;
+  onAgentState?: (agentState: AmpThreadAgentState) => void;
+  onApprovals?: (approvals: AmpPendingApproval[]) => void;
+  onReady?: () => void;
+  onUnsupported?: () => void;
+  onError?: (err: Error) => void;
+}
+
+/**
+ * Streams real-time SSE events from `GET /api/v2/threads/{id}/events?cursor=...`
+ * via the `:3774/api/amp-proxy` pass-through, automatically reconnecting across
+ * Amp's ~60s stream rotation. Returns an unsubscribe function.
+ */
+export function subscribeAmpThreadEvents(
+  config: AmpApiAuthConfig,
+  threadId: string,
+  initialCursor: string | number | undefined,
+  handlers: AmpThreadEventHandlers,
+): () => void {
+  const controller = new AbortController();
+  let stopped = false;
+  let lastCursor: string | number | undefined = initialCursor;
+
+  const cleanBase = normalizeAmpBaseUrl(config.baseUrl);
+  const proxyPrefix = resolveAmpProxyPrefix();
+  const token = config.token.trim();
+
+  const runLoop = async () => {
+    let retryDelayMs = 1000;
+    while (!stopped && !controller.signal.aborted) {
+      const qs =
+        lastCursor !== undefined && lastCursor !== ""
+          ? `?cursor=${encodeURIComponent(String(lastCursor))}`
+          : "";
+      const relPath = `/threads/${encodeURIComponent(threadId)}/events${qs}`;
+      const url = proxyPrefix ? `${proxyPrefix}${relPath}` : ampApiUrl(cleanBase, relPath);
+
+      const headers = new Headers({ Accept: "text/event-stream" });
+      if (token) headers.set("Authorization", `Bearer ${token}`);
+      if (proxyPrefix) headers.set("X-Amp-Base-Url", cleanBase);
+
+      try {
+        const res = await fetch(url, {
+          method: "GET",
+          headers,
+          signal: controller.signal,
+        });
+        if (res.status === 404 || res.status === 405) {
+          // Non-actor / local-only thread: gracefully fall back to tail polling
+          handlers.onUnsupported?.();
+          return;
+        }
+        if (!res.ok || !res.body) {
+          throw new Error(`Amp SSE error (${res.status})`);
+        }
+        retryDelayMs = 1000;
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (!stopped && !controller.signal.aborted) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          let sepIdx: number;
+          while ((sepIdx = buffer.indexOf("\n\n")) !== -1) {
+            const rawEvent = buffer.slice(0, sepIdx);
+            buffer = buffer.slice(sepIdx + 2);
+            const dataLines: string[] = [];
+            for (const line of rawEvent.split(/\r?\n/)) {
+              if (line.startsWith("data:")) {
+                dataLines.push(line.slice(5).trimStart());
+              }
+            }
+            const payloadStr = dataLines.join("\n").trim();
+            if (!payloadStr) continue;
+            try {
+              const ev = JSON.parse(payloadStr) as Record<string, unknown>;
+              if (typeof ev.cursor === "number" || typeof ev.cursor === "string") {
+                lastCursor = ev.cursor;
+              }
+              if (ev.type === "message" && ev.message && typeof ev.message === "object") {
+                handlers.onMessage?.(ev.message as AmpRawMessage);
+              } else if (ev.type === "agent_state" && ev.agentState && typeof ev.agentState === "object") {
+                handlers.onAgentState?.(ev.agentState as AmpThreadAgentState);
+              } else if (ev.type === "approvals" && Array.isArray(ev.approvals)) {
+                handlers.onApprovals?.(ev.approvals as AmpPendingApproval[]);
+              } else if (ev.type === "ready") {
+                handlers.onReady?.();
+              }
+            } catch {
+              // ignore malformed SSE JSON frame
+            }
+          }
+        }
+      } catch (err) {
+        if (stopped || controller.signal.aborted) return;
+        handlers.onError?.(err instanceof Error ? err : new Error(String(err)));
+        await new Promise((r) => setTimeout(r, retryDelayMs));
+        retryDelayMs = Math.min(10_000, retryDelayMs * 2);
+      }
+    }
+  };
+
+  void runLoop();
+  return () => {
+    stopped = true;
+    controller.abort();
+  };
+}
+
 export async function fetchAllAmpThreadMessages(
-  config: Pick<AmpLocalConfig, "token" | "baseUrl">,
+  config: AmpApiAuthConfig,
   threadId: string,
   opts?: { pageSize?: number | undefined; maxPages?: number | undefined; signal?: AbortSignal | undefined },
 ): Promise<{ messages: AmpRawMessage[]; truncated: boolean; nextCursor?: string | undefined }> {
@@ -644,7 +1095,7 @@ export async function fetchAllAmpThreadMessages(
 }
 
 export async function createAmpThread(
-  config: Pick<AmpLocalConfig, "token" | "baseUrl">,
+  config: AmpApiAuthConfig,
   input: AmpCreateThreadInput,
 ): Promise<AmpCreateThreadResponse> {
   const payload: Record<string, unknown> = {
@@ -670,7 +1121,7 @@ export async function createAmpThread(
 }
 
 export async function postAmpThreadMessage(
-  config: Pick<AmpLocalConfig, "token" | "baseUrl">,
+  config: AmpApiAuthConfig,
   threadId: string,
   input: AmpPostMessageInput,
 ): Promise<AmpPostMessageResponse> {
@@ -692,7 +1143,7 @@ export async function postAmpThreadMessage(
 }
 
 export async function uploadAmpAttachment(
-  config: Pick<AmpLocalConfig, "token" | "baseUrl">,
+  config: AmpApiAuthConfig,
   file: File,
 ): Promise<AmpAttachmentRef> {
   const contentType = file.type || "application/octet-stream";
@@ -756,7 +1207,7 @@ export async function uploadAmpAttachment(
 }
 
 export async function fetchAmpThreadUsage(
-  config: Pick<AmpLocalConfig, "token" | "baseUrl">,
+  config: AmpApiAuthConfig,
   threadId: string,
   signal?: AbortSignal,
 ): Promise<AmpThreadUsageResponse> {
@@ -1117,6 +1568,29 @@ export function formatAmpRepoLabel(repo: AmpRepository): string {
   const match = cleanUrl.match(/([^/:]+\/[^/]+)$/);
   const base = match?.[1] ?? cleanUrl;
   return repo.dir ? `${base}/${repo.dir.replace(/^\/+/, "")}` : base;
+}
+
+export function ampThreadRepoLabel(thread: AmpThread): string | null {
+  const first = thread.repositories?.[0];
+  if (!first) return null;
+  return formatAmpRepoLabel(first);
+}
+
+export function ampThreadDisplayTimestampMs(
+  thread: AmpThread,
+  sortBy: AmpSortMode = "recent",
+): number {
+  const iso = resolveAmpThreadDisplayTimestamp(thread, sortBy);
+  if (!iso) return resolveAmpThreadActivityMs(thread);
+  const parsed = Date.parse(iso);
+  return Number.isFinite(parsed) ? parsed : resolveAmpThreadActivityMs(thread);
+}
+
+export function isAmpOrbThread(thread: AmpThread): boolean {
+  const host = (thread.hostname ?? "").toLowerCase();
+  if (host.includes("orb") || host.includes("sandbox") || host.includes("ampcode")) return true;
+  if ((thread.labels ?? []).some((l) => l.toLowerCase() === "orb")) return true;
+  return !host && Boolean(thread.repositories && thread.repositories.length > 0);
 }
 
 export interface T3AcpThreadLinkCandidate {

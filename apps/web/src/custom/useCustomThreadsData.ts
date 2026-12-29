@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 
 import {
   useConnectedEnvironmentIds,
@@ -8,14 +8,35 @@ import {
 } from "../state/environments";
 import { useProjects } from "../state/entities";
 import { environmentThreadShells } from "../state/threads";
+import {
+  ampThreadDisplayTimestampMs,
+  ampThreadRepoLabel,
+  buildAmpToT3AcpLinkMap,
+  isAmpOrbThread,
+} from "./ampApi";
+import { useAmpStore } from "./ampStore";
 import { createInitialDemoEnvironments } from "./demoData";
 import {
   deriveCustomThreadStatus,
   resolveAutoGroupId,
   resolveThreadActivityMs,
 } from "./filterUtils";
-import type { CustomEnvironmentItem, CustomThreadItem } from "./types";
+import type { CustomEnvironmentItem, CustomThreadItem, CustomThreadStatus } from "./types";
 import { useCustomWorkspaceStore } from "./workspaceStore";
+
+export const AMP_EXTERNAL_ENV_ID = "amp-cloud";
+
+function mapAmpStatusToCustomStatus(
+  state: string | undefined,
+  updatedAtMs: number,
+  pinned: boolean,
+): CustomThreadStatus {
+  if (state === "working" || state === "awaiting_approval") return "working";
+  if (pinned) return "idle";
+  const ageMs = Date.now() - updatedAtMs;
+  if (ageMs <= 48 * 60 * 60_000) return "idle";
+  return "settled";
+}
 
 export function useCustomThreadsData() {
   const demoMode = useCustomWorkspaceStore((s) => s.demoMode);
@@ -24,6 +45,13 @@ export function useCustomThreadsData() {
   const parentByThreadKey = useCustomWorkspaceStore((s) => s.parentByThreadKey);
   const groups = useCustomWorkspaceStore((s) => s.groups);
   const threadLabels = useCustomWorkspaceStore((s) => s.threadLabels);
+  const showExternalAmpInSidebar = useCustomWorkspaceStore((s) => s.showExternalAmpInSidebar);
+
+  const ampThreads = useAmpStore((s) => s.threads);
+
+  useEffect(() => {
+    useAmpStore.getState().ensureBootstrapped();
+  }, []);
 
   const realEnvironments = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -33,7 +61,7 @@ export function useCustomThreadsData() {
 
   const showDemo = demoMode;
 
-  const environments: CustomEnvironmentItem[] = useMemo(() => {
+  const baseEnvironments: CustomEnvironmentItem[] = useMemo(() => {
     const primaryId = primaryEnvironmentId ? String(primaryEnvironmentId) : null;
     const real: CustomEnvironmentItem[] = realEnvironments.environments.map((env) => {
       const id = String(env.environmentId);
@@ -56,7 +84,7 @@ export function useCustomThreadsData() {
     return showDemo ? [...real, ...createInitialDemoEnvironments()] : real;
   }, [realEnvironments, primaryEnvironmentId, connectedEnvIds, showDemo]);
 
-  const envMap = useMemo(() => new Map(environments.map((e) => [e.id, e])), [environments]);
+  const envMap = useMemo(() => new Map(baseEnvironments.map((e) => [e.id, e])), [baseEnvironments]);
 
   const projectMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -78,7 +106,7 @@ export function useCustomThreadsData() {
     return m;
   }, [realProjects]);
 
-  const allThreads: CustomThreadItem[] = useMemo(() => {
+  const { allThreads, hasExternalAmp } = useMemo(() => {
     const real: CustomThreadItem[] = realShells
       .filter((s) => !s.deletedAt)
       .map((s) => {
@@ -125,6 +153,75 @@ export function useCustomThreadsData() {
         };
       });
 
+    // Cross-link Amp cloud threads with existing native T3 ACP Amp threads to avoid duplicates
+    const linkMap = ampThreads.length > 0 ? buildAmpToT3AcpLinkMap(ampThreads, real) : new Map();
+    const linkedAmpByT3Key = new Map<string, (typeof ampThreads)[number]>();
+    for (const ampThread of ampThreads) {
+      const link = linkMap.get(ampThread.id);
+      if (link) {
+        linkedAmpByT3Key.set(link.t3ThreadKey, ampThread);
+      }
+    }
+
+    const enrichedReal: CustomThreadItem[] = real.map((item) => {
+      const matched = linkedAmpByT3Key.get(item.key);
+      if (!matched) return item;
+      const orb = isAmpOrbThread(matched);
+      return {
+        ...item,
+        ampThreadId: matched.id,
+        ampExecutor: orb ? "orb" : "local",
+        ...(matched.labels ? { ampLabels: matched.labels } : {}),
+      };
+    });
+
+    const externalAmp: CustomThreadItem[] = [];
+    if (showExternalAmpInSidebar && ampThreads.length > 0) {
+      for (const ampThread of ampThreads) {
+        if (linkMap.has(ampThread.id)) continue; // Already represented by a native T3 ACP thread
+        const key = `${AMP_EXTERNAL_ENV_ID}:${ampThread.id}`;
+        const updatedAtMs = ampThreadDisplayTimestampMs(ampThread, "recent");
+        const repoLabel = ampThreadRepoLabel(ampThread) || "Amp";
+        const orb = isAmpOrbThread(ampThread);
+        const rawParentId = ampThread.parentThreadID || ampThread.mainThreadID || null;
+        let nativeParentKey: string | null = null;
+        if (rawParentId && rawParentId !== ampThread.id) {
+          const parentLink = linkMap.get(rawParentId);
+          nativeParentKey = parentLink
+            ? parentLink.t3ThreadKey
+            : `${AMP_EXTERNAL_ENV_ID}:${rawParentId}`;
+        }
+        const basePinned = Boolean(ampThread.pinned);
+        const pinned = key in pinnedOverrides ? Boolean(pinnedOverrides[key]) : basePinned;
+        externalAmp.push({
+          key,
+          id: ampThread.id,
+          environmentId: AMP_EXTERNAL_ENV_ID,
+          environmentLabel: orb ? "Amp Orb" : "Amp",
+          deviceLabel: ampThread.hostname || (orb ? "Amp Cloud Orb" : "ampcode.com"),
+          projectId: `amp:${repoLabel.toLowerCase()}`,
+          projectName: repoLabel,
+          title: ampThread.title?.trim() || `Amp ${ampThread.id.slice(0, 10)}`,
+          branch: null,
+          cwd: null,
+          status: mapAmpStatusToCustomStatus(ampThread.agentState?.state, updatedAtMs, pinned),
+          hasPendingApproval: ampThread.agentState?.state === "awaiting_approval",
+          pinned,
+          updatedAtMs,
+          nativeParentKey,
+          providerInstanceId: "acpRegistry_amp",
+          activeProviderThreadId: ampThread.id,
+          modelSlug: null,
+          isDemo: false,
+          isAmpExternal: true,
+          ampThreadId: ampThread.id,
+          ampExecutor: orb ? "orb" : "local",
+          ampSubtitle: ampThread.agentState?.state === "error" ? "Error" : null,
+          ...(ampThread.labels ? { ampLabels: ampThread.labels } : {}),
+        });
+      }
+    }
+
     const demo: CustomThreadItem[] = showDemo
       ? demoThreads.map((t) => ({
           ...t,
@@ -132,8 +229,36 @@ export function useCustomThreadsData() {
         }))
       : [];
 
-    return [...real, ...demo].sort((a, b) => b.updatedAtMs - a.updatedAtMs);
-  }, [realShells, showDemo, demoThreads, envMap, projectMap, projectCwdMap, pinnedOverrides]);
+    return {
+      allThreads: [...enrichedReal, ...externalAmp, ...demo].sort(
+        (a, b) => b.updatedAtMs - a.updatedAtMs,
+      ),
+      hasExternalAmp: externalAmp.length > 0,
+    };
+  }, [
+    realShells,
+    ampThreads,
+    showExternalAmpInSidebar,
+    showDemo,
+    demoThreads,
+    envMap,
+    projectMap,
+    projectCwdMap,
+    pinnedOverrides,
+  ]);
+
+  const environments: CustomEnvironmentItem[] = useMemo(() => {
+    if (!hasExternalAmp) return baseEnvironments;
+    return [
+      ...baseEnvironments,
+      {
+        id: AMP_EXTERNAL_ENV_ID,
+        label: "Amp Cloud",
+        device: "ampcode.com",
+        connected: true,
+      },
+    ];
+  }, [baseEnvironments, hasExternalAmp]);
 
   const effectiveParentByKey = useMemo(() => {
     const valid = new Set(allThreads.map((t) => t.key));
