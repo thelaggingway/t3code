@@ -731,7 +731,7 @@ async function handleCustomApi(req, res, url) {
     }
 
     const ampSubpath = pathname.slice("/api/amp-proxy".length);
-    const targetUrl = `${targetOrigin}/api/v2${ampSubpath}${urlObj.search}`;
+    const targetUrl = `${targetOrigin}/api/v2${ampSubpath}${url.search}`;
 
     const upstreamHeaders = {};
     const clientAuth = typeof req.headers.authorization === "string" ? req.headers.authorization.trim() : "";
@@ -834,7 +834,7 @@ async function handleCustomApi(req, res, url) {
 
   // 14. Amp CLI catalog (projects + Chrome profiles + Orb sizes, cached 60s)
   if (pathname === "/api/amp-cli/catalog" && req.method === "GET") {
-    const force = urlObj.searchParams.get("refresh") === "1";
+    const force = url.searchParams.get("refresh") === "1";
     const now = Date.now();
     if (!force && now - ampCatalogCache.at < 60_000 && ampCatalogCache.at > 0) {
       sendJson(res, 200, {
@@ -885,7 +885,7 @@ async function handleCustomApi(req, res, url) {
 
   // 15. Amp CLI thread Orb metadata (non-secret metadata only, strips messages)
   if (pathname === "/api/amp-cli/thread-info" && req.method === "GET") {
-    const id = (urlObj.searchParams.get("id") || "").trim();
+    const id = (url.searchParams.get("id") || "").trim();
     if (!AMP_THREAD_ID_PATTERN.test(id)) {
       sendJson(res, 400, { error: "Invalid Amp thread ID" });
       return true;
