@@ -17,6 +17,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { Readable } from "node:stream";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
@@ -746,7 +747,14 @@ async function handleCustomApi(req, res, url) {
     if (typeof req.headers["content-type"] === "string") {
       upstreamHeaders["Content-Type"] = req.headers["content-type"];
     }
-    upstreamHeaders.Accept = "application/json";
+    const wantsSse =
+      (typeof req.headers.accept === "string" &&
+        req.headers.accept.toLowerCase().includes("text/event-stream")) ||
+      ampSubpath.endsWith("/events");
+    upstreamHeaders.Accept = wantsSse ? "text/event-stream" : "application/json";
+
+    const controller = new AbortController();
+    req.on("close", () => controller.abort());
 
     try {
       const method = (req.method || "GET").toUpperCase();
@@ -755,10 +763,34 @@ async function handleCustomApi(req, res, url) {
         method,
         headers: upstreamHeaders,
         body: body && body.length > 0 ? body : undefined,
-        signal: AbortSignal.timeout(30_000),
+        signal: wantsSse
+          ? controller.signal
+          : AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]),
       });
-      const buf = Buffer.from(await upstreamRes.arrayBuffer());
       const contentType = upstreamRes.headers.get("content-type") || "application/json; charset=utf-8";
+      const isSseResponse = contentType.toLowerCase().includes("text/event-stream");
+
+      if (isSseResponse && upstreamRes.body) {
+        res.writeHead(upstreamRes.status, {
+          ...corsHeaders,
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+          "X-Accel-Buffering": "no",
+        });
+        if (typeof res.flushHeaders === "function") res.flushHeaders();
+        const nodeStream = Readable.fromWeb(upstreamRes.body);
+        nodeStream.on("error", () => {
+          if (!res.writableEnded) res.end();
+        });
+        req.on("close", () => {
+          nodeStream.destroy();
+        });
+        nodeStream.pipe(res);
+        return true;
+      }
+
+      const buf = Buffer.from(await upstreamRes.arrayBuffer());
       res.writeHead(upstreamRes.status, {
         ...corsHeaders,
         "Content-Type": contentType,
@@ -766,6 +798,10 @@ async function handleCustomApi(req, res, url) {
       });
       res.end(buf);
     } catch (err) {
+      if (controller.signal.aborted) {
+        if (!res.writableEnded) res.end();
+        return true;
+      }
       res.writeHead(502, { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" });
       res.end(
         JSON.stringify({

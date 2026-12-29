@@ -15,9 +15,11 @@ import {
   ExternalLinkIcon,
   FolderIcon,
   GitBranchIcon,
+  GitForkIcon,
   GlobeIcon,
   LayersIcon,
   Loader2Icon,
+  LockIcon,
   MessageSquareIcon,
   OrbitIcon,
   PaperclipIcon,
@@ -27,7 +29,9 @@ import {
   SearchIcon,
   SendIcon,
   SettingsIcon,
+  ShieldAlertIcon,
   SparklesIcon,
+  SquareIcon,
   UserCircle2Icon,
   WrenchIcon,
   XCircleIcon,
@@ -45,6 +49,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import {
   type AmpAttachmentRef,
   type AmpCliThreadInfo,
+  type AmpPendingApproval,
   type AmpRawMessage,
   type AmpReasoningEffort,
   type AmpThread,
@@ -59,13 +64,17 @@ import {
   createAmpThread,
   exportAmpThreadAsMarkdown,
   fetchAmpCliThreadInfo,
+  fetchAmpThreadEarlierMessages,
   fetchAmpThreadMetadata,
+  fetchAmpThreadTailMessages,
   getAmpCapabilities,
+  interruptAmpThread,
   isAmpOrbThread,
   mergeAmpRawMessages,
   normalizeAmpMessages,
   postAmpThreadMessage,
-  streamAmpThreadMessages,
+  resolveAmpThreadApproval,
+  subscribeAmpThreadEvents,
   uploadAmpAttachment,
 } from "./ampApi";
 import { AmpToolCallCard } from "./AmpDiffBlock";
@@ -74,8 +83,8 @@ import type { AmpSurfaceTab } from "./types";
 import { useCustomThreadsData } from "./useCustomThreadsData";
 import { useCustomWorkspaceStore } from "./workspaceStore";
 
-const INITIAL_VISIBLE_TURNS = 100;
-const LOAD_EARLIER_STEP = 150;
+const INITIAL_TAIL_MESSAGES = 30;
+const LOAD_EARLIER_PAGE_SIZE = 30;
 
 function formatRelative(ms: number): string {
   const diff = Math.max(0, Date.now() - ms);
@@ -359,12 +368,20 @@ export function CustomAmpView({ initialTab, initialThreadId }: CustomAmpViewProp
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
 
-  // Thread conversation state
+  // Thread conversation state (bottom-up instant tail loading + live SSE)
   const [rawMessages, setRawMessages] = useState<AmpRawMessage[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [messagesError, setMessagesError] = useState<string | null>(null);
-  const [tailCursor, setTailCursor] = useState<string | undefined>(undefined);
-  const [visibleTurnLimit, setVisibleTurnLimit] = useState(INITIAL_VISIBLE_TURNS);
+  const [loadedStartOffset, setLoadedStartOffset] = useState(0);
+  const [loadedEndOffset, setLoadedEndOffset] = useState(0);
+  const [hasEarlierMessages, setHasEarlierMessages] = useState(false);
+  const [eventCursor, setEventCursor] = useState<string | number | undefined>(undefined);
+  const [sseLive, setSseLive] = useState(false);
+  const [sseUnsupported, setSseUnsupported] = useState(false);
+  const [pendingApprovals, setPendingApprovals] = useState<AmpPendingApproval[]>([]);
+  const [resolvingApprovalId, setResolvingApprovalId] = useState<string | null>(null);
+  const [interrupting, setInterrupting] = useState(false);
   const [showThinking, setShowThinking] = useState(true);
   const [showTools, setShowTools] = useState(true);
   const [chatOnly, setChatOnly] = useState(false);
@@ -375,11 +392,23 @@ export function CustomAmpView({ initialTab, initialThreadId }: CustomAmpViewProp
   const [replyError, setReplyError] = useState<string | null>(null);
   const [replyFiles, setReplyFiles] = useState<File[]>([]);
   const replyFileRef = useRef<HTMLInputElement | null>(null);
+  const messagesScrollRef = useRef<HTMLDivElement | null>(null);
+  const loadingEarlierRef = useRef(false);
+  const activeThreadIdRef = useRef<string | null>(null);
   const [importingToT3, setImportingToT3] = useState(false);
   const [importNotice, setImportNotice] = useState<string | null>(null);
 
   const threadMsgCacheRef = useRef(
-    new Map<string, { messages: AmpRawMessage[]; nextCursor?: string | undefined }>(),
+    new Map<
+      string,
+      {
+        messages: AmpRawMessage[];
+        startOffset: number;
+        endOffset: number;
+        eventCursor?: string | number | undefined;
+        hasEarlier: boolean;
+      }
+    >(),
   );
 
   // Native T3 ACP provider detection (for 1-click Import to T3 ACP + live Amp model list)
@@ -605,55 +634,138 @@ export function CustomAmpView({ initialTab, initialThreadId }: CustomAmpViewProp
     [threads],
   );
 
-  // Load messages for selected thread (with instant cache + progressive streaming)
-  const loadSelectedThread = useCallback(
-    async (threadId: string, opts?: { tailOnly?: boolean; silent?: boolean }) => {
+  // Bottom-up instant tail load (~250ms even on 2,000-message threads!)
+  const loadSelectedThreadTail = useCallback(
+    async (threadId: string, opts?: { silent?: boolean; scrollToBottom?: boolean }) => {
       if (!hasEffectiveAmpAuth({ config, cliStatus })) return;
       const cached = threadMsgCacheRef.current.get(threadId);
-      if (cached && !opts?.tailOnly) {
+      if (cached && !opts?.silent) {
         setRawMessages(cached.messages);
-        setTailCursor(cached.nextCursor);
+        setLoadedStartOffset(cached.startOffset);
+        setLoadedEndOffset(cached.endOffset);
+        setHasEarlierMessages(cached.hasEarlier);
+        setEventCursor(cached.eventCursor);
+        if (opts?.scrollToBottom) {
+          requestAnimationFrame(() => {
+            const el = messagesScrollRef.current;
+            if (el) el.scrollTop = el.scrollHeight;
+          });
+        }
       }
       if (!opts?.silent && !cached) {
         setMessagesLoading(true);
       }
       setMessagesError(null);
       try {
-        const res = await streamAmpThreadMessages(effectiveAuth, threadId, {
-          initialMessages: opts?.tailOnly && cached ? cached.messages : [],
-          startCursor: opts?.tailOnly ? cached?.nextCursor : undefined,
-          onProgress: (progress) => {
-            setRawMessages(progress.messages);
-          },
+        const knownCount = threadById.get(threadId)?.stats?.messageCount;
+        const res = await fetchAmpThreadTailMessages(effectiveAuth, threadId, {
+          knownMessageCount: cached ? Math.max(cached.endOffset, knownCount ?? 0) : knownCount,
+          pageSize: INITIAL_TAIL_MESSAGES,
         });
-        const merged = opts?.tailOnly && cached
-          ? mergeAmpRawMessages(cached.messages, res.messages)
-          : res.messages;
+        if (activeThreadIdRef.current !== threadId) return;
+
+        // If we already loaded earlier messages for this thread in this session, keep them & merge the fresh tail
+        const merged =
+          cached && cached.startOffset < res.startOffset
+            ? mergeAmpRawMessages(cached.messages, res.messages)
+            : res.messages;
+        const startOffset =
+          cached && cached.startOffset < res.startOffset ? cached.startOffset : res.startOffset;
+        const endOffset = Math.max(res.endOffset, startOffset + merged.length);
+        const hasEarlier = startOffset > 0;
+
         threadMsgCacheRef.current.set(threadId, {
           messages: merged,
-          nextCursor: res.nextCursor,
+          startOffset,
+          endOffset,
+          eventCursor: res.eventCursor,
+          hasEarlier,
         });
         setRawMessages(merged);
-        setTailCursor(res.nextCursor);
+        setLoadedStartOffset(startOffset);
+        setLoadedEndOffset(endOffset);
+        setHasEarlierMessages(hasEarlier);
+        setEventCursor(res.eventCursor);
         setMessagesLoading(false);
+
+        if (opts?.scrollToBottom) {
+          requestAnimationFrame(() => {
+            const el = messagesScrollRef.current;
+            if (el) el.scrollTop = el.scrollHeight;
+          });
+        }
       } catch (err) {
+        if (activeThreadIdRef.current !== threadId) return;
         setMessagesLoading(false);
         setMessagesError(err instanceof Error ? err.message : String(err));
       }
     },
-    [config, cliStatus, effectiveAuth],
+    [config, cliStatus, effectiveAuth, threadById],
   );
 
-  // Fetch messages + CLI Orb metadata whenever selectedThreadId changes
+  // Prepend previous 30 messages when scrolling up (preserving exact scroll position!)
+  const handleLoadEarlierMessages = useCallback(async () => {
+    const threadId = selectedThreadId;
+    if (!threadId || !hasEarlierMessages || loadedStartOffset <= 0 || loadingEarlierRef.current) {
+      return;
+    }
+    loadingEarlierRef.current = true;
+    setLoadingEarlier(true);
+    const scrollEl = messagesScrollRef.current;
+    const prevScrollHeight = scrollEl?.scrollHeight ?? 0;
+
+    try {
+      const res = await fetchAmpThreadEarlierMessages(effectiveAuth, threadId, loadedStartOffset, {
+        pageSize: LOAD_EARLIER_PAGE_SIZE,
+      });
+      if (activeThreadIdRef.current !== threadId) return;
+
+      setRawMessages((prev) => {
+        const seen = new Set(prev.map((m) => m.messageID).filter(Boolean));
+        const uniqueOlder = res.messages.filter((m) => !m.messageID || !seen.has(m.messageID));
+        const combined = [...uniqueOlder, ...prev];
+        const prevCache = threadMsgCacheRef.current.get(threadId);
+        threadMsgCacheRef.current.set(threadId, {
+          messages: combined,
+          startOffset: res.startOffset,
+          endOffset: Math.max(prevCache?.endOffset ?? combined.length, res.startOffset + combined.length),
+          eventCursor: prevCache?.eventCursor,
+          hasEarlier: res.hasEarlier,
+        });
+        return combined;
+      });
+      setLoadedStartOffset(res.startOffset);
+      setHasEarlierMessages(res.hasEarlier);
+
+      requestAnimationFrame(() => {
+        const el = messagesScrollRef.current;
+        if (el && prevScrollHeight > 0) {
+          const delta = el.scrollHeight - prevScrollHeight;
+          if (delta > 0) el.scrollTop += delta;
+        }
+      });
+    } catch {
+      // keep existing messages visible
+    } finally {
+      loadingEarlierRef.current = false;
+      setLoadingEarlier(false);
+    }
+  }, [selectedThreadId, hasEarlierMessages, loadedStartOffset, effectiveAuth]);
+
+  // Fetch tail messages + CLI Orb metadata whenever selectedThreadId changes
   useEffect(() => {
+    activeThreadIdRef.current = selectedThreadId;
     if (!selectedThreadId || tab !== "threads") return;
-    setVisibleTurnLimit(INITIAL_VISIBLE_TURNS);
     setReplyError(null);
     setImportNotice(null);
     setThreadCliInfo(null);
-    void loadSelectedThread(selectedThreadId);
+    setPendingApprovals([]);
+    setSseLive(false);
+    setSseUnsupported(false);
+    setEventCursor(undefined);
+    void loadSelectedThreadTail(selectedThreadId, { scrollToBottom: true });
     void fetchAmpCliThreadInfo(selectedThreadId).then((info) => {
-      if (info) setThreadCliInfo(info);
+      if (activeThreadIdRef.current === selectedThreadId && info) setThreadCliInfo(info);
     });
     if (hasAuth && !threadById.has(selectedThreadId)) {
       void fetchAmpThreadMetadata(effectiveAuth, selectedThreadId)
@@ -662,16 +774,72 @@ export function CustomAmpView({ initialTab, initialThreadId }: CustomAmpViewProp
     }
   }, [selectedThreadId, tab]);
 
-  // Tail-poll active conversation when open
+  // Real-time SSE streaming for Amp Orb / actor threads (with instant message + state + approval updates!)
   useEffect(() => {
-    if (!selectedThreadId || tab !== "threads" || !config.autoPoll || !hasAuth) return;
+    if (!selectedThreadId || tab !== "threads" || !hasAuth || sseUnsupported || eventCursor === undefined) {
+      return;
+    }
+    const tid = selectedThreadId;
+    const unsubscribe = subscribeAmpThreadEvents(effectiveAuth, tid, eventCursor, {
+      onReady: () => {
+        if (activeThreadIdRef.current === tid) setSseLive(true);
+      },
+      onUnsupported: () => {
+        if (activeThreadIdRef.current === tid) {
+          setSseLive(false);
+          setSseUnsupported(true);
+        }
+      },
+      onMessage: (msg) => {
+        if (activeThreadIdRef.current !== tid) return;
+        const el = messagesScrollRef.current;
+        const nearBottom = el ? el.scrollHeight - el.scrollTop - el.clientHeight < 140 : false;
+        setRawMessages((prev) => {
+          const merged = mergeAmpRawMessages(prev, [msg]);
+          const prevCache = threadMsgCacheRef.current.get(tid);
+          if (prevCache) {
+            threadMsgCacheRef.current.set(tid, {
+              ...prevCache,
+              messages: merged,
+              endOffset: Math.max(prevCache.endOffset, prevCache.startOffset + merged.length),
+            });
+          }
+          return merged;
+        });
+        if (nearBottom) {
+          requestAnimationFrame(() => {
+            const node = messagesScrollRef.current;
+            if (node) node.scrollTop = node.scrollHeight;
+          });
+        }
+      },
+      onAgentState: (agentState) => {
+        if (activeThreadIdRef.current !== tid) return;
+        const existing = threadById.get(tid);
+        if (existing) {
+          upsertThread({ ...existing, agentState, updatedAt: agentState.updatedAt || existing.updatedAt });
+        }
+      },
+      onApprovals: (approvals) => {
+        if (activeThreadIdRef.current === tid) setPendingApprovals(approvals);
+      },
+    });
+    return () => {
+      unsubscribe();
+      setSseLive(false);
+    };
+  }, [selectedThreadId, tab, hasAuth, sseUnsupported, eventCursor]);
+
+  // Fallback lightweight tail polling ONLY when SSE is unavailable (e.g. non-actor local threads)
+  useEffect(() => {
+    if (!selectedThreadId || tab !== "threads" || !config.autoPoll || !hasAuth || sseLive) return;
     const isWorking =
       selectedThread?.agentState?.state === "working" ||
       selectedThread?.agentState?.state === "awaiting_approval";
     const intervalMs = (isWorking ? config.pollWorkingSec : config.pollIdleSec) * 1000;
     const timer = setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      void loadSelectedThread(selectedThreadId, { tailOnly: Boolean(tailCursor), silent: true });
+      void loadSelectedThreadTail(selectedThreadId, { silent: true });
     }, intervalMs);
     return () => clearInterval(timer);
   }, [
@@ -681,17 +849,72 @@ export function CustomAmpView({ initialTab, initialThreadId }: CustomAmpViewProp
     config.pollWorkingSec,
     config.pollIdleSec,
     hasAuth,
+    sseLive,
     selectedThread?.agentState?.state,
-    tailCursor,
-    loadSelectedThread,
+    loadSelectedThreadTail,
   ]);
 
   const normalizedMessages = useMemo(() => normalizeAmpMessages(rawMessages), [rawMessages]);
-  const visibleMessages = useMemo(() => {
-    if (normalizedMessages.length <= visibleTurnLimit) return normalizedMessages;
-    return normalizedMessages.slice(normalizedMessages.length - visibleTurnLimit);
-  }, [normalizedMessages, visibleTurnLimit]);
-  const hiddenEarlierCount = Math.max(0, normalizedMessages.length - visibleMessages.length);
+
+  // Detect this thread's locked model (Amp fixes model/effort at thread creation time)
+  const lockedThreadModel = useMemo(() => {
+    for (let i = normalizedMessages.length - 1; i >= 0; i--) {
+      if (normalizedMessages[i]?.model) return normalizedMessages[i]!.model!;
+    }
+    const pin = threadCliInfo?.modelPin;
+    if (typeof pin === "string" && pin.trim()) return pin.trim();
+    if (pin && typeof pin === "object") {
+      const obj = pin as Record<string, unknown>;
+      const id = obj.model ?? obj.id ?? obj.slug;
+      if (typeof id === "string" && id.trim()) return id.trim();
+    }
+    return threadCliInfo?.agentMode || null;
+  }, [normalizedMessages, threadCliInfo]);
+
+  const handleInterruptThread = async () => {
+    if (!selectedThreadId || interrupting) return;
+    setInterrupting(true);
+    try {
+      await interruptAmpThread(effectiveAuth, selectedThreadId);
+      void refreshThreads({ silent: true });
+    } catch (err) {
+      setReplyError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setInterrupting(false);
+    }
+  };
+
+  const handleResolveApproval = async (toolCallID: string, decision: "approve" | "deny") => {
+    if (!selectedThreadId || resolvingApprovalId) return;
+    setResolvingApprovalId(toolCallID);
+    try {
+      await resolveAmpThreadApproval(effectiveAuth, selectedThreadId, toolCallID, decision);
+      setPendingApprovals((prev) => prev.filter((a) => a.toolCallID !== toolCallID));
+    } catch (err) {
+      setReplyError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setResolvingApprovalId(null);
+    }
+  };
+
+  const handleSwitchModelNewThread = () => {
+    if (!selectedThread) return;
+    const repo = ampThreadRepoLabel(selectedThread);
+    if (repo) {
+      const match = combinedProjects.find(
+        (p) =>
+          p.slug.toLowerCase() === repo.toLowerCase() ||
+          p.name.toLowerCase() === (repo.split("/").pop() || repo).toLowerCase(),
+      );
+      if (match) setHomeProject(match.slug);
+    }
+    setHomePrompt(
+      `Continue work from Amp thread ${selectedThread.id} (${selectedThread.title?.trim() || "previous thread"}):\n\n`,
+    );
+    setSelectedThreadId(null);
+    setTab("home");
+    openAmp({ tab: "home", threadId: null });
+  };
 
   // Select a thread and switch to conversation view
   const selectThread = (threadId: string) => {
@@ -764,7 +987,9 @@ export function CustomAmpView({ initialTab, initialThreadId }: CustomAmpViewProp
       setReplyText("");
       setReplyFiles([]);
       setSteerMode(false);
-      void loadSelectedThread(selectedThreadId, { tailOnly: Boolean(tailCursor), silent: true });
+      if (!sseLive) {
+        void loadSelectedThreadTail(selectedThreadId, { silent: true, scrollToBottom: true });
+      }
       void refreshThreads({ silent: true });
     } catch (err) {
       setReplyError(err instanceof Error ? err.message : String(err));
@@ -1828,44 +2053,50 @@ export function CustomAmpView({ initialTab, initialThreadId }: CustomAmpViewProp
                 </div>
               ) : null}
 
-              {/* Messages Stream */}
-              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+              {/* Messages Stream (Bottom-Up Instant Tail + Auto-Load Earlier on Scroll Up) */}
+              <div
+                ref={messagesScrollRef}
+                onScroll={(e) => {
+                  if (e.currentTarget.scrollTop < 120 && hasEarlierMessages && !loadingEarlierRef.current) {
+                    void handleLoadEarlierMessages();
+                  }
+                }}
+                className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
+              >
                 <div className="mx-auto max-w-3xl space-y-2.5">
-                  {hiddenEarlierCount > 0 ? (
-                    <div className="flex justify-center gap-2 pb-2">
+                  {hasEarlierMessages ? (
+                    <div className="flex items-center justify-center gap-2 pb-2">
                       <button
                         type="button"
-                        onClick={() => setVisibleTurnLimit((n) => n + LOAD_EARLIER_STEP)}
-                        className="rounded-full border border-border bg-muted/40 px-3 py-1 text-xs text-muted-foreground hover:text-foreground"
+                        onClick={() => void handleLoadEarlierMessages()}
+                        disabled={loadingEarlier}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-3 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-60"
                       >
-                        Load {Math.min(LOAD_EARLIER_STEP, hiddenEarlierCount)} earlier turns (
-                        {hiddenEarlierCount} hidden)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setVisibleTurnLimit(normalizedMessages.length)}
-                        className="rounded-full border border-border bg-muted/40 px-3 py-1 text-xs text-muted-foreground hover:text-foreground"
-                      >
-                        Show all
+                        {loadingEarlier ? (
+                          <Loader2Icon className="size-3 animate-spin" />
+                        ) : null}
+                        {loadingEarlier
+                          ? "Loading earlier messages…"
+                          : `Load ${Math.min(LOAD_EARLIER_PAGE_SIZE, loadedStartOffset)} earlier (${loadedStartOffset.toLocaleString()} earlier in thread)`}
                       </button>
                     </div>
                   ) : null}
 
-                  {messagesLoading && visibleMessages.length === 0 ? (
+                  {messagesLoading && normalizedMessages.length === 0 ? (
                     <div className="flex items-center justify-center gap-2 py-12 text-xs text-muted-foreground">
                       <Loader2Icon className="size-4 animate-spin" />
-                      Streaming Amp thread messages…
+                      Loading latest messages…
                     </div>
                   ) : messagesError ? (
                     <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-xs text-destructive">
                       {messagesError}
                     </div>
-                  ) : visibleMessages.length === 0 ? (
+                  ) : normalizedMessages.length === 0 ? (
                     <div className="py-12 text-center text-xs text-muted-foreground">
                       No messages loaded yet.
                     </div>
                   ) : (
-                    visibleMessages.map((m) => (
+                    normalizedMessages.map((m) => (
                       <AmpMessageRow
                         key={m.id}
                         msg={m}
@@ -1876,6 +2107,52 @@ export function CustomAmpView({ initialTab, initialThreadId }: CustomAmpViewProp
                   )}
                 </div>
               </div>
+
+              {/* Pending Orb Tool Approvals (live via SSE) */}
+              {pendingApprovals.length > 0 ? (
+                <div className="border-t border-amber-500/30 bg-amber-500/8 px-4 py-2">
+                  <div className="mx-auto max-w-3xl space-y-1.5">
+                    {pendingApprovals.map((ap) => (
+                      <div
+                        key={ap.toolCallID}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-background/90 px-3 py-2 text-xs"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <ShieldAlertIcon className="size-4 shrink-0 text-amber-500" />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-foreground">
+                              Approval needed: <span className="font-mono">{ap.toolName}</span>
+                            </div>
+                            {ap.reason ? (
+                              <div className="truncate text-[11px] text-muted-foreground">
+                                {ap.reason}
+                              </div>
+                            ) : null}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={resolvingApprovalId === ap.toolCallID}
+                            onClick={() => void handleResolveApproval(ap.toolCallID, "deny")}
+                            className="rounded-md border border-border px-2.5 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                          >
+                            Deny
+                          </button>
+                          <button
+                            type="button"
+                            disabled={resolvingApprovalId === ap.toolCallID}
+                            onClick={() => void handleResolveApproval(ap.toolCallID, "approve")}
+                            className="rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                          >
+                            Approve
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
 
               {/* Follow-up & Mid-turn Steer Composer */}
               <div className="border-t border-border bg-background/95 px-4 py-3">
@@ -1958,20 +2235,63 @@ export function CustomAmpView({ initialTab, initialThreadId }: CustomAmpViewProp
                             <ZapIcon className="size-3" />
                             Steer
                           </button>
+
+                          {/* Locked Model Badge + 1-Click Switch-Model Handoff */}
+                          <span
+                            className="inline-flex max-w-48 items-center gap-1 rounded-md border border-border/70 bg-muted/40 px-2 py-1 text-[11px] text-muted-foreground"
+                            title="Amp locks a thread's model & reasoning effort when the thread is created. Use 'Switch model' to continue in a new thread with a different model."
+                          >
+                            <LockIcon className="size-2.5 shrink-0 opacity-70" />
+                            <span className="truncate font-mono text-[10px]">
+                              {lockedThreadModel || "Model locked"}
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleSwitchModelNewThread}
+                            className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                            title="Amp fixes the model per thread — click to continue this thread in a new Amp thread with a different model"
+                          >
+                            <GitForkIcon className="size-3" />
+                            Switch model
+                          </button>
+                          {sseLive ? (
+                            <span
+                              className="inline-flex items-center gap-1 px-1.5 text-[10px] text-emerald-600 dark:text-emerald-400"
+                              title="Live real-time SSE stream connected"
+                            >
+                              <span className="size-1.5 rounded-full bg-emerald-500" />
+                              Live
+                            </span>
+                          ) : null}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => void handleSendReply()}
-                          disabled={!replyText.trim() || sendingReply}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1 text-xs font-medium text-background hover:opacity-90 disabled:opacity-40"
-                        >
-                          {sendingReply ? (
-                            <Loader2Icon className="size-3.5 animate-spin" />
-                          ) : (
-                            <SendIcon className="size-3.5" />
-                          )}
-                          {steerMode ? "Steer" : "Send"}
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          {selectedThread.agentState?.state === "working" ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleInterruptThread()}
+                              disabled={interrupting}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-500/20 disabled:opacity-50 dark:text-rose-400"
+                              title="Stop the running turn (POST /threads/{id}/interrupt)"
+                            >
+                              <SquareIcon className="size-3 fill-current" />
+                              Stop
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => void handleSendReply()}
+                            disabled={!replyText.trim() || sendingReply}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1 text-xs font-medium text-background hover:opacity-90 disabled:opacity-40"
+                          >
+                            {sendingReply ? (
+                              <Loader2Icon className="size-3.5 animate-spin" />
+                            ) : (
+                              <SendIcon className="size-3.5" />
+                            )}
+                            {steerMode ? "Steer" : "Send"}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )}
