@@ -817,7 +817,11 @@ export function CustomAmpView({ initialTab, initialThreadId }: CustomAmpViewProp
         if (activeThreadIdRef.current !== tid) return;
         const existing = threadById.get(tid);
         if (existing) {
-          upsertThread({ ...existing, agentState, updatedAt: agentState.updatedAt || existing.updatedAt });
+          upsertThread({
+            ...existing,
+            agentState,
+            ...(agentState.updatedAt ? { updatedAt: agentState.updatedAt } : {}),
+          });
         }
       },
       onApprovals: (approvals) => {
