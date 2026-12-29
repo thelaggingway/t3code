@@ -754,7 +754,9 @@ async function handleCustomApi(req, res, url) {
     upstreamHeaders.Accept = wantsSse ? "text/event-stream" : "application/json";
 
     const controller = new AbortController();
-    req.on("close", () => controller.abort());
+    res.on("close", () => {
+      if (!res.writableEnded) controller.abort();
+    });
 
     try {
       const method = (req.method || "GET").toUpperCase();
@@ -783,8 +785,8 @@ async function handleCustomApi(req, res, url) {
         nodeStream.on("error", () => {
           if (!res.writableEnded) res.end();
         });
-        req.on("close", () => {
-          nodeStream.destroy();
+        res.on("close", () => {
+          if (!res.writableEnded) nodeStream.destroy();
         });
         nodeStream.pipe(res);
         return true;
