@@ -2,6 +2,7 @@ import * as DateTime from "effect/DateTime";
 import type { CSSProperties } from "react";
 
 import type {
+  AmpSidebarFilter,
   CustomGroup,
   CustomSidebarFilters,
   CustomThreadItem,
@@ -146,7 +147,28 @@ export const DEFAULT_CUSTOM_FILTERS: CustomSidebarFilters = {
   timeWindow: "all",
   timeDirection: "within",
   customHours: "",
+  ampScope: "all",
 };
+
+/** Returns true when a thread belongs to Amp (either native T3 ACP or surfaced external Amp thread). */
+export function isAmpCustomThread(
+  thread: Pick<CustomThreadItem, "providerInstanceId" | "isAmpExternal" | "ampThreadId">,
+): boolean {
+  if (thread.isAmpExternal) return true;
+  if (thread.ampThreadId) return true;
+  const pid = (thread.providerInstanceId ?? "").toLowerCase();
+  return pid === "amp" || pid.includes("amp");
+}
+
+/** Enforces the sidebar Include/Exclude/Only Amp filter. */
+export function matchesAmpScopeFilter(
+  thread: Pick<CustomThreadItem, "providerInstanceId" | "isAmpExternal" | "ampThreadId">,
+  ampScope: AmpSidebarFilter | undefined,
+): boolean {
+  if (!ampScope || ampScope === "all") return true;
+  const amp = isAmpCustomThread(thread);
+  return ampScope === "only" ? amp : !amp;
+}
 
 /**
  * Parses a custom duration string into milliseconds.
@@ -225,6 +247,10 @@ export function filterBulkEligibleThreads(
   let skippedAlready = 0;
 
   for (const t of candidates) {
+    if (t.isAmpExternal) {
+      skippedAlready++;
+      continue;
+    }
     if (t.pinned) {
       skippedPinned++;
       continue;
@@ -507,6 +533,8 @@ export function normalizeFilters(
       ? raw.timeWindow
       : "all";
   const timeDirection: TimeDirection = raw.timeDirection === "older" ? "older" : "within";
+  const ampScope: AmpSidebarFilter =
+    raw.ampScope === "exclude" || raw.ampScope === "only" ? raw.ampScope : "all";
   return {
     query: typeof raw.query === "string" ? raw.query : "",
     environmentIds: toIdArray(raw.environmentIds, raw.environmentId),
@@ -517,6 +545,7 @@ export function normalizeFilters(
     timeWindow,
     timeDirection,
     customHours: typeof raw.customHours === "string" ? raw.customHours : "",
+    ampScope,
   };
 }
 

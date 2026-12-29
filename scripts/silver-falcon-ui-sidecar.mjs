@@ -42,6 +42,11 @@ const SENTINEL_CONTROL_URL =
   process.env.T3_SENTINEL_CONTROL_URL || "https://instabox-sf-ctrl.laggingway.com";
 const BIFROST_SYNC_BIN =
   process.env.T3_BIFROST_SYNC_BIN || path.join(HOME, ".local", "bin", "bifrost-models-sync");
+const AMP_TOKEN_FILE =
+  process.env.T3_AMP_TOKEN_FILE || path.join(HOME, ".secrets", "amp-api-token");
+const AMP_DEFAULT_ORIGIN = process.env.T3_AMP_ORIGIN || "https://ampcode.com";
+const AMP_THREAD_ID_PATTERN = /^T-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const AMP_ORB_SIZES = ["a1.tiny", "a1.small", "a1.medium", "a1.large", "a1.xxlarge", "a1.3xlarge"];
 
 const ALLOWED_ROOTS = [path.resolve(HOME), path.resolve("/srv")];
 const REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -72,6 +77,80 @@ fs.mkdirSync(DEFAULT_PROJECTS_ROOT, { recursive: true });
 fs.mkdirSync(path.dirname(WORKSPACE_SYNC_FILE), { recursive: true });
 
 let ghReposCache = { at: 0, repos: [] };
+let ampCatalogCache = { at: 0, projects: [], profiles: [] };
+
+function readServerAmpToken() {
+  try {
+    const raw = fs.readFileSync(AMP_TOKEN_FILE, "utf8").trim();
+    if (raw) return raw;
+  } catch {
+    // ignore
+  }
+  return (process.env.AMP_API_KEY || "").trim();
+}
+
+function resolveAmpOrigin(rawBase) {
+  const input = String(rawBase || AMP_DEFAULT_ORIGIN).trim() || AMP_DEFAULT_ORIGIN;
+  const parsed = new URL(input.startsWith("http") ? input : `https://${input}`);
+  const host = parsed.hostname.toLowerCase();
+  if (
+    parsed.protocol !== "https:" ||
+    !(host === "ampcode.com" || host.endsWith(".ampcode.com") || host.endsWith(".ampcode.app"))
+  ) {
+    throw new Error(`Disallowed Amp base URL host: ${host}`);
+  }
+  return parsed.origin;
+}
+
+async function readRawBody(req, maxBytes = 25 * 1024 * 1024) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) throw new Error("Request body too large");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+function findAmpBin() {
+  const candidates = [
+    process.env.AMP_REAL_CLI_PATH,
+    path.join(HOME, ".local", "bin", "amp"),
+    path.join(HOME, ".local", "share", "mise", "shims", "amp"),
+    "/usr/local/bin/amp",
+    "/usr/bin/amp",
+  ].filter(Boolean);
+  for (const c of candidates) {
+    try {
+      fs.accessSync(c, fs.constants.X_OK);
+      return c;
+    } catch {
+      // continue
+    }
+  }
+  return "amp";
+}
+
+function parseAmpProfilesOutput(stdout) {
+  const profiles = [];
+  for (const rawLine of String(stdout || "").split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const m =
+      /^(?:\*\s*)?(.+?)\s{2,}([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\s+(.*))?$/i.exec(
+        line,
+      );
+    if (m) {
+      profiles.push({
+        name: m[1].trim(),
+        id: m[2].trim(),
+        detail: (m[3] || "").trim(),
+      });
+    }
+  }
+  return profiles;
+}
 
 function isAllowedPath(candidate) {
   const resolved = path.resolve(candidate);
@@ -624,6 +703,220 @@ async function handleCustomApi(req, res, url) {
       sendJson(res, 200, { ok: true, output: stdout || "synced" });
     } catch (err) {
       sendJson(res, 500, { error: err instanceof Error ? err.message : "Bifrost sync failed" });
+    }
+    return true;
+  }
+
+  // 12. Amp External API v2 CORS pass-through proxy (with optional host-side secret token fallback)
+  if (pathname.startsWith("/api/amp-proxy/")) {
+    const corsHeaders = {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Amp-Base-Url",
+      "Cache-Control": "no-store",
+    };
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, corsHeaders);
+      res.end();
+      return true;
+    }
+
+    let targetOrigin;
+    try {
+      targetOrigin = resolveAmpOrigin(req.headers["x-amp-base-url"]);
+    } catch (err) {
+      res.writeHead(400, { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ error: { message: err instanceof Error ? err.message : "Invalid Amp base URL" } }));
+      return true;
+    }
+
+    const ampSubpath = pathname.slice("/api/amp-proxy".length);
+    const targetUrl = `${targetOrigin}/api/v2${ampSubpath}${urlObj.search}`;
+
+    const upstreamHeaders = {};
+    const clientAuth = typeof req.headers.authorization === "string" ? req.headers.authorization.trim() : "";
+    if (clientAuth) {
+      upstreamHeaders.Authorization = clientAuth;
+    } else {
+      const serverToken = readServerAmpToken();
+      if (serverToken) {
+        upstreamHeaders.Authorization = `Bearer ${serverToken}`;
+      }
+    }
+    if (typeof req.headers["content-type"] === "string") {
+      upstreamHeaders["Content-Type"] = req.headers["content-type"];
+    }
+    upstreamHeaders.Accept = "application/json";
+
+    try {
+      const method = (req.method || "GET").toUpperCase();
+      const body = method === "GET" || method === "HEAD" ? undefined : await readRawBody(req);
+      const upstreamRes = await fetch(targetUrl, {
+        method,
+        headers: upstreamHeaders,
+        body: body && body.length > 0 ? body : undefined,
+        signal: AbortSignal.timeout(30_000),
+      });
+      const buf = Buffer.from(await upstreamRes.arrayBuffer());
+      const contentType = upstreamRes.headers.get("content-type") || "application/json; charset=utf-8";
+      res.writeHead(upstreamRes.status, {
+        ...corsHeaders,
+        "Content-Type": contentType,
+        "Content-Length": buf.length,
+      });
+      res.end(buf);
+    } catch (err) {
+      res.writeHead(502, { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" });
+      res.end(
+        JSON.stringify({
+          error: { message: `Amp API proxy failed: ${err instanceof Error ? err.message : String(err)}` },
+        }),
+      );
+    }
+    return true;
+  }
+
+  // 13. Amp CLI readiness & host-side token management (never exposes token values)
+  if (pathname === "/api/amp-cli/status" && req.method === "GET") {
+    const ampBin = findAmpBin();
+    let ampInstalled = false;
+    let ampVersion = null;
+    try {
+      const { stdout } = await runCmd(ampBin, ["--version"], { timeoutMs: 4000 });
+      ampInstalled = true;
+      ampVersion = stdout.trim().split(/\r?\n/)[0] || null;
+    } catch {
+      ampInstalled = false;
+    }
+
+    const proxyPath = path.join(HOME, ".local", "bin", "amp-acp-proxy");
+    const ampProxyInstalled = fs.existsSync(proxyPath);
+    const hasServerToken = Boolean(readServerAmpToken());
+    let ampCliLoggedIn = false;
+    if (ampInstalled) {
+      try {
+        await runCmd(ampBin, ["threads", "list", "--json", "--limit", "1"], { timeoutMs: 5000 });
+        ampCliLoggedIn = true;
+      } catch {
+        ampCliLoggedIn = false;
+      }
+    }
+
+    sendJson(res, 200, {
+      ampInstalled,
+      ampVersion,
+      ampCliLoggedIn,
+      ampProxyInstalled,
+      hasServerToken,
+      defaultBaseUrl: AMP_DEFAULT_ORIGIN,
+    });
+    return true;
+  }
+
+  if (pathname === "/api/amp-cli/token" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req);
+      const token = typeof body.token === "string" ? body.token.trim() : "";
+      if (!token) {
+        await fsp.unlink(AMP_TOKEN_FILE).catch(() => {});
+        sendJson(res, 200, { ok: true, hasServerToken: false });
+        return true;
+      }
+      await fsp.mkdir(path.dirname(AMP_TOKEN_FILE), { recursive: true, mode: 0o700 });
+      await fsp.writeFile(AMP_TOKEN_FILE, `${token}\n`, { encoding: "utf8", mode: 0o600 });
+      await fsp.chmod(AMP_TOKEN_FILE, 0o600).catch(() => {});
+      sendJson(res, 200, { ok: true, hasServerToken: true });
+    } catch (err) {
+      sendJson(res, 500, { error: err instanceof Error ? err.message : "Failed to save server token" });
+    }
+    return true;
+  }
+
+  // 14. Amp CLI catalog (projects + Chrome profiles + Orb sizes, cached 60s)
+  if (pathname === "/api/amp-cli/catalog" && req.method === "GET") {
+    const force = urlObj.searchParams.get("refresh") === "1";
+    const now = Date.now();
+    if (!force && now - ampCatalogCache.at < 60_000 && ampCatalogCache.at > 0) {
+      sendJson(res, 200, {
+        projects: ampCatalogCache.projects,
+        profiles: ampCatalogCache.profiles,
+        orbSizes: AMP_ORB_SIZES,
+        cached: true,
+      });
+      return true;
+    }
+
+    const ampBin = findAmpBin();
+    let projects = ampCatalogCache.projects;
+    let profiles = ampCatalogCache.profiles;
+    await Promise.all([
+      runCmd(ampBin, ["projects", "list", "--json"], { timeoutMs: 8000 })
+        .then(({ stdout }) => {
+          const parsed = JSON.parse(stdout);
+          if (Array.isArray(parsed)) {
+            projects = parsed
+              .filter((p) => p && !p.archived && typeof p.name === "string")
+              .map((p) => ({
+                id: String(p.id || ""),
+                name: p.name,
+                namespace: typeof p.namespace === "string" ? p.namespace : "",
+                slug: p.namespace ? `${p.namespace}/${p.name}` : p.name,
+                description: typeof p.description === "string" ? p.description : "",
+                repositoryURL: typeof p.repositoryURL === "string" ? p.repositoryURL : "",
+              }));
+          }
+        })
+        .catch(() => {}),
+      runCmd(ampBin, ["profile", "list"], { timeoutMs: 8000 })
+        .then(({ stdout }) => {
+          profiles = parseAmpProfilesOutput(stdout);
+        })
+        .catch(() => {}),
+    ]);
+    ampCatalogCache = { at: Date.now(), projects, profiles };
+    sendJson(res, 200, {
+      projects,
+      profiles,
+      orbSizes: AMP_ORB_SIZES,
+      cached: false,
+    });
+    return true;
+  }
+
+  // 15. Amp CLI thread Orb metadata (non-secret metadata only, strips messages)
+  if (pathname === "/api/amp-cli/thread-info" && req.method === "GET") {
+    const id = (urlObj.searchParams.get("id") || "").trim();
+    if (!AMP_THREAD_ID_PATTERN.test(id)) {
+      sendJson(res, 400, { error: "Invalid Amp thread ID" });
+      return true;
+    }
+    const ampBin = findAmpBin();
+    const base = AMP_DEFAULT_ORIGIN.replace(/\/+$/, "");
+    try {
+      const { stdout } = await runCmd(ampBin, ["threads", "export", id], { timeoutMs: 10_000 });
+      const data = JSON.parse(stdout);
+      const meta = data?.meta && typeof data.meta === "object" ? data.meta : {};
+      sendJson(res, 200, {
+        ok: true,
+        id,
+        webUrl: `${base}/threads/${id}`,
+        title: typeof data?.title === "string" ? data.title : null,
+        agentMode: typeof data?.agentMode === "string" ? data.agentMode : null,
+        executorType: typeof meta.executorType === "string" ? meta.executorType : null,
+        workspaceID: typeof meta.workspaceID === "string" ? meta.workspaceID : null,
+        projectID: typeof meta.projectID === "string" ? meta.projectID : null,
+        visibility: typeof meta.visibility === "string" ? meta.visibility : null,
+        statusMessage: typeof meta.statusMessage === "string" ? meta.statusMessage : null,
+        lastKnownAgentState: typeof meta.lastKnownAgentState === "string" ? meta.lastKnownAgentState : null,
+        modelPin: meta.modelPin ?? meta.threadModel ?? null,
+      });
+    } catch (err) {
+      sendJson(res, 200, {
+        ok: false,
+        id,
+        webUrl: `${base}/threads/${id}`,
+        error: err instanceof Error ? err.message : "Could not inspect thread",
+      });
     }
     return true;
   }

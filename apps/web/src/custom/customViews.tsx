@@ -2,11 +2,13 @@ import { useMemo } from "react";
 import {
   FolderKanbanIcon,
   HomeIcon,
+  OrbitIcon,
   type LucideIcon,
   WorkflowIcon,
 } from "lucide-react";
 
 import { cn } from "../lib/utils";
+import { useAmpStore } from "./ampStore";
 import type { CustomSurface, CustomThreadItem } from "./types";
 import { useCustomWorkspaceStore } from "./workspaceStore";
 
@@ -51,12 +53,22 @@ export const CUSTOM_VIEWS: readonly CustomViewDefinition[] = [
     Icon: WorkflowIcon,
     iconClass: "text-sky-500",
   },
+  {
+    kind: "amp",
+    label: "Amp",
+    shortLabel: "Amp",
+    description: "Amp Orbs, cloud threads, Activity & Projects",
+    shortcut: "Alt+A",
+    Icon: OrbitIcon,
+    iconClass: "text-orange-500",
+  },
 ];
 
 export const PRIMARY_VIEW_KINDS: ReadonlySet<CustomViewKind> = new Set([
   "home",
   "projects",
   "swarm",
+  "amp",
 ]);
 
 export interface CustomViewSignal {
@@ -75,6 +87,7 @@ export function toggleCustomView(kind: CustomViewKind): void {
     home: store.openHome,
     projects: () => store.openProjects(),
     swarm: () => store.openSwarm(),
+    amp: () => store.openAmp(),
   };
   open[kind]();
 }
@@ -84,6 +97,7 @@ export function useCustomViewSignals(
 ): Partial<Record<CustomViewKind, CustomViewSignal>> {
   const swarms = useCustomWorkspaceStore((s) => s.swarms);
   const projectConfigs = useCustomWorkspaceStore((s) => s.projectConfigs);
+  const ampThreads = useAmpStore((s) => s.threads);
   return useMemo(() => {
     const signals: Partial<Record<CustomViewKind, CustomViewSignal>> = {};
 
@@ -112,8 +126,20 @@ export function useCustomViewSignals(
       signals.swarm = { tone: "live", count: workers, title: `${workers} swarm workers running` };
     }
 
+    const ampWorking = ampThreads.filter(
+      (t) => t.agentState?.state === "working" || t.agentState?.state === "awaiting_approval",
+    ).length;
+    if (ampWorking > 0) {
+      const ampWaiting = ampThreads.some((t) => t.agentState?.state === "awaiting_approval");
+      signals.amp = {
+        tone: ampWaiting ? "wait" : "live",
+        count: ampWorking,
+        title: `${ampWorking} active Amp thread${ampWorking === 1 ? "" : "s"}`,
+      };
+    }
+
     return signals;
-  }, [threads, swarms, projectConfigs]);
+  }, [threads, swarms, projectConfigs, ampThreads]);
 }
 
 export function ViewSignalBadge({

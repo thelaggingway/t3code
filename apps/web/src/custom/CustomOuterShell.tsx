@@ -81,6 +81,7 @@ export function CustomOuterShell() {
   const projectCreateModalOpen = useCustomWorkspaceStore((s) => s.projectCreateModalOpen);
   const closeProjectCreateModal = useCustomWorkspaceStore((s) => s.closeProjectCreateModal);
   const openSwarm = useCustomWorkspaceStore((s) => s.openSwarm);
+  const openAmp = useCustomWorkspaceStore((s) => s.openAmp);
   const swarms = useCustomWorkspaceStore((s) => s.swarms);
   const swarmLaunchModalOpen = useCustomWorkspaceStore((s) => s.swarmLaunchModalOpen);
   const closeSwarmLaunchModal = useCustomWorkspaceStore((s) => s.closeSwarmLaunchModal);
@@ -263,6 +264,13 @@ export function CustomOuterShell() {
         else openSwarm();
         return;
       }
+      if (lower === "a" || code === "KeyA") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (activeSurface.kind === "amp") closeSurface();
+        else openAmp();
+        return;
+      }
       if (
         e.shiftKey &&
         activeSurface.kind === "swarm" &&
@@ -356,6 +364,7 @@ export function CustomOuterShell() {
     openHome,
     openProjects,
     openSwarm,
+    openAmp,
     closeSurface,
     openGroupContextPicker,
     closeGroupContextPicker,

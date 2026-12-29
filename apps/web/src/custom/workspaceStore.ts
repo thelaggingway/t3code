@@ -14,6 +14,7 @@ import {
 } from "./swarmEngine";
 import { DEFAULT_CUSTOM_FILTERS, normalizeFilters } from "./filterUtils";
 import type {
+  AmpSurfaceTab,
   CustomGroup,
   CustomLabel,
   CustomSidebarFilters,
@@ -181,6 +182,7 @@ interface CustomWorkspaceState {
   filtersExpanded: boolean;
   zenMode: boolean;
   customModelPickerEnabled: boolean;
+  showExternalAmpInSidebar: boolean;
   favoritePresets: Record<string, FavoriteModelPreset>;
   activeSurface: CustomSurface;
   homeWindow: HomeWindow;
@@ -223,10 +225,12 @@ interface CustomWorkspaceState {
   setFiltersExpanded: (expanded: boolean) => void;
   setZenMode: (enabled: boolean) => void;
   setCustomModelPickerEnabled: (enabled: boolean) => void;
+  setShowExternalAmpInSidebar: (enabled: boolean) => void;
   setFavoritePreset: (modelKey: string, patch: FavoriteModelPreset | null) => void;
   setActiveSurface: (surface: CustomSurface) => void;
   openHome: () => void;
   openProjects: (projectSlug?: string | null, tab?: ProjectHubTab) => void;
+  openAmp: (opts?: { tab?: AmpSurfaceTab; threadId?: string | null }) => void;
   openProjectCreateModal: () => void;
   closeProjectCreateModal: () => void;
   upsertProjectConfig: (config: ProjectWorkspaceConfig) => void;
@@ -332,6 +336,7 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
       filtersExpanded: false,
       zenMode: false,
       customModelPickerEnabled: true,
+      showExternalAmpInSidebar: true,
       favoritePresets: {},
       activeSurface: { kind: "chat" },
       homeWindow: "24h",
@@ -375,6 +380,8 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
       setZenMode: (zenMode) => set({ zenMode }),
       setCustomModelPickerEnabled: (customModelPickerEnabled) =>
         set({ customModelPickerEnabled }),
+      setShowExternalAmpInSidebar: (showExternalAmpInSidebar) =>
+        set({ showExternalAmpInSidebar }),
       setFavoritePreset: (modelKey, patch) =>
         set((state) => {
           const next = { ...state.favoritePresets };
@@ -472,6 +479,17 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
       openProjects: (projectSlug = null, tab) =>
         set({
           activeSurface: { kind: "projects", projectSlug, ...(tab ? { tab } : {}) },
+        }),
+      openAmp: (opts) =>
+        set((state) => {
+          const prev = state.activeSurface.kind === "amp" ? state.activeSurface : null;
+          return {
+            activeSurface: {
+              kind: "amp",
+              tab: opts?.tab ?? prev?.tab ?? (opts?.threadId ? "threads" : "home"),
+              threadId: opts?.threadId !== undefined ? opts.threadId : (prev?.threadId ?? null),
+            },
+          };
         }),
       openProjectCreateModal: () => set({ projectCreateModalOpen: true }),
       closeProjectCreateModal: () => set({ projectCreateModalOpen: false }),
@@ -1063,6 +1081,7 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
         summitDensity: state.summitDensity,
         demoMode: state.demoMode,
         customModelPickerEnabled: state.customModelPickerEnabled,
+        showExternalAmpInSidebar: state.showExternalAmpInSidebar,
         favoritePresets: state.favoritePresets,
         groups: state.groups,
         labels: state.labels,

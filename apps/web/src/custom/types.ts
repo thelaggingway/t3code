@@ -6,12 +6,15 @@ export type TimeWindowFilter = "all" | "1h" | "6h" | "24h" | "7d" | "custom";
 export type TimeDirection = "within" | "older";
 export type HomeWindow = "6h" | "24h" | "3d" | "all";
 export type ProjectHubTab = "threads" | "general" | "memory" | "environment" | "usage";
+export type AmpSidebarFilter = "all" | "exclude" | "only";
+export type AmpSurfaceTab = "home" | "threads" | "activity" | "projects";
 export type CustomSurface =
   | { kind: "chat" }
   | { kind: "home" }
   | { kind: "projects"; projectSlug?: string | null; tab?: ProjectHubTab }
   | { kind: "space"; groupId: string }
-  | { kind: "swarm"; swarmId: string | null };
+  | { kind: "swarm"; swarmId: string | null }
+  | { kind: "amp"; tab?: AmpSurfaceTab; threadId?: string | null };
 
 export type ProjectExecutionTarget = "host" | "instabox";
 export type InstaBoxVmSize = "2cpu-4gb" | "4cpu-8gb" | "8cpu-16gb" | "16cpu-32gb";
@@ -94,6 +97,16 @@ export interface CustomThreadItem {
   activeProviderThreadId?: string | null;
   modelSlug?: string | null;
   isDemo?: boolean;
+  /** True when this thread is surfaced from Amp Cloud/API v2 rather than T3's local SQLite store. */
+  isAmpExternal?: boolean;
+  /** Canonical Amp `T-...` thread ID (set on both external Amp threads and cross-linked T3 ACP threads). */
+  ampThreadId?: string | null;
+  /** Amp execution target (`orb` vs `local`) when known. */
+  ampExecutor?: "orb" | "local" | null;
+  /** Optional 1-line subtitle (e.g. Orb status or latest summary). */
+  ampSubtitle?: string | null;
+  /** Native Amp thread labels. */
+  ampLabels?: string[];
 }
 
 export interface CustomGroup {
@@ -126,6 +139,8 @@ export interface CustomSidebarFilters {
   timeWindow: TimeWindowFilter;
   timeDirection: TimeDirection;
   customHours: string; // e.g. "3", "12", "30m", "3d"
+  /** Filter Amp threads (both native ACP and surfaced external Amp threads): all | exclude | only. */
+  ampScope?: AmpSidebarFilter;
 }
 
 export interface SavedFilterLens {
