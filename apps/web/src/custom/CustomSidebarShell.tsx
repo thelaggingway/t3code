@@ -115,6 +115,7 @@ import {
   isVisibleSidebarRoot,
   matchesAmpScopeFilter,
   matchesTimeWindow,
+  normalizeFilters,
   passesStatusConstraint,
   resolveTimeWindowMs,
 } from "./filterUtils";
@@ -298,7 +299,7 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
     labels,
     threadLabels,
     parentByThreadKey,
-    collapsedParents,
+    expandedParents,
     collapsedSections,
     pinnedOverrides,
     demoThreads,
@@ -827,7 +828,12 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
       filteredKeySet.has(c.key),
     );
     const hasChildren = showChildren && children.length > 0;
-    const isCollapsed = Boolean(collapsedParents[t.key]);
+    const hasSearchQuery = filters.query.trim().length > 0;
+    const isCollapsed = !expandedParents[t.key] && !hasSearchQuery;
+    const hasActiveHiddenChild =
+      hasChildren &&
+      isCollapsed &&
+      children.some((c) => c.status === "working" || c.hasPendingApproval);
     const isSelected = t.isAmpExternal
       ? activeSurface.kind === "amp" && activeSurface.threadId === t.ampThreadId
       : t.isDemo
@@ -1026,6 +1032,9 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
               <ChevronRightIcon
                 className={cn("size-3 transition-transform", !isCollapsed && "rotate-90")}
               />
+              {hasActiveHiddenChild ? (
+                <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
+              ) : null}
               {children.length}
             </button>
           ) : null}
@@ -1597,7 +1606,9 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
               onSelect={resetFilters}
             />
             {savedLenses.map((lens) => {
-              const isMatch = JSON.stringify(lens.filters) === JSON.stringify(filters);
+              const isMatch =
+                JSON.stringify(normalizeFilters(lens.filters)) ===
+                JSON.stringify(normalizeFilters(filters));
               return (
                 <LensTab
                   key={lens.id}
@@ -4028,9 +4039,10 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
         const ctGroupId = groupOfThread.get(ct.key) ?? null;
         const ctParentKey = effectiveParentOf.get(ct.key) ?? null;
         const ctLabels = threadLabels[ct.key] ?? [];
-        const realRef = !ct.isDemo
-          ? scopeThreadRef(ct.environmentId as EnvironmentId, ct.id as ThreadId)
-          : null;
+        const realRef =
+          !ct.isDemo && !ct.isAmpExternal
+            ? scopeThreadRef(ct.environmentId as EnvironmentId, ct.id as ThreadId)
+            : null;
         const flash = (msg: string) => {
           setStatusNotice(msg);
           setTimeout(() => setStatusNotice(null), 2200);
@@ -4050,7 +4062,67 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
             </div>
 
             {/* Section 1: Window & Triage (matches stock T3 Code) */}
-            <div className="py-1">
+            {ct.isAmpExternal && ct.ampThreadId ? (
+              <div className="py-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    openThread(ct);
+                    setContextMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left font-medium text-orange-600 hover:bg-accent dark:text-orange-400"
+                >
+                  <OrbitIcon className="size-3.5" />
+                  Open in Amp View
+                </button>
+                <a
+                  href={`https://ampcode.com/threads/${encodeURIComponent(ct.ampThreadId)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => setContextMenu(null)}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <ExternalLinkIcon className="size-3.5 text-muted-foreground" />
+                  Open on ampcode.com
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    togglePinOverride(ct.key, ct.pinned);
+                    setContextMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <PinIcon className="size-3.5 text-muted-foreground" />
+                  {ct.pinned ? "Unpin locally" : "Pin locally"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(ct.ampThreadId ?? ct.id);
+                    flash("Copied Amp Thread ID");
+                    setContextMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <CopyIcon className="size-3.5 text-muted-foreground" />
+                  Copy Amp Thread ID
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilter("ampScope", "only");
+                    setContextMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-accent"
+                >
+                  <FilterIcon className="size-3.5 text-muted-foreground" />
+                  Filter: Amp Only
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="py-1">
               <button
                 type="button"
                 onClick={() => {
@@ -4229,26 +4301,30 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
                 Filter by {ct.environmentLabel}
               </button>
             </div>
+              </>
+            )}
 
             {/* Section 3: Custom Workspace (Nested Threads, Groups, Labels) */}
             <div className="border-t border-border py-1">
-              <button
-                type="button"
-                onClick={() => {
-                  if (!ct.isDemo) {
-                    setPendingNewChildParentKey(ct.key);
-                    startNativeNewThread();
-                  } else {
-                    setNewThreadEnvId(ct.environmentId);
-                    setNewThreadModal({ open: true, parentKey: ct.key, groupId: ctGroupId });
-                  }
-                  setContextMenu(null);
-                }}
-                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-primary hover:bg-accent"
-              >
-                <CornerDownRightIcon className="size-3.5" />
-                + New nested child thread
-              </button>
+              {!ct.isAmpExternal ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!ct.isDemo) {
+                      setPendingNewChildParentKey(ct.key);
+                      startNativeNewThread();
+                    } else {
+                      setNewThreadEnvId(ct.environmentId);
+                      setNewThreadModal({ open: true, parentKey: ct.key, groupId: ctGroupId });
+                    }
+                    setContextMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-primary hover:bg-accent"
+                >
+                  <CornerDownRightIcon className="size-3.5" />
+                  + New nested child thread
+                </button>
+              ) : null}
               {ctParentKey ? (
                 <button
                   type="button"
@@ -4332,6 +4408,8 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
             </div>
 
             {/* Section 4: Copy & Settings */}
+            {!ct.isAmpExternal ? (
+              <>
             <div className="border-t border-border py-1">
               <button
                 type="button"
@@ -4422,6 +4500,8 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
                 Delete
               </button>
             </div>
+              </>
+            ) : null}
           </div>,
           document.body,
         );

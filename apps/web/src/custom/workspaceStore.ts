@@ -215,6 +215,8 @@ interface CustomWorkspaceState {
   parentByThreadKey: Record<string, string>;
   threadLinks: CustomThreadLink[];
   collapsedParents: Record<string, boolean>;
+  /** Parent thread keys explicitly expanded in the sidebar (all parents start collapsed by default). */
+  expandedParents: Record<string, boolean>;
   collapsedSections: Record<string, boolean>;
   pinnedOverrides: Record<string, boolean>;
   demoThreads: CustomThreadItem[];
@@ -311,6 +313,7 @@ interface CustomWorkspaceState {
   removeThreadLink: (linkId: string) => void;
   removeThreadLinksBetween: (keyA: string, keyB: string) => void;
   toggleParentCollapsed: (parentKey: string) => void;
+  collapseAllParents: () => void;
   toggleSectionCollapsed: (sectionKey: string) => void;
   setAllSectionsCollapsed: (keys: string[], collapsed: boolean) => void;
   togglePinOverride: (threadKey: string, currentPinned: boolean) => void;
@@ -369,6 +372,7 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
       parentByThreadKey: {},
       threadLinks: [],
       collapsedParents: {},
+      expandedParents: {},
       collapsedSections: {},
       pinnedOverrides: {},
       demoThreads: [],
@@ -875,12 +879,15 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
         })),
 
       toggleParentCollapsed: (parentKey) =>
-        set((state) => ({
-          collapsedParents: {
-            ...state.collapsedParents,
-            [parentKey]: !state.collapsedParents[parentKey],
-          },
-        })),
+        set((state) => {
+          const nextExpanded = !state.expandedParents[parentKey];
+          const next = { ...state.expandedParents };
+          if (nextExpanded) next[parentKey] = true;
+          else delete next[parentKey];
+          return { expandedParents: next };
+        }),
+
+      collapseAllParents: () => set({ expandedParents: {} }),
 
       toggleSectionCollapsed: (sectionKey) =>
         set((state) => ({
@@ -896,6 +903,7 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
           for (const k of keys) nextSections[k] = collapsed;
           return {
             collapsedSections: nextSections,
+            ...(collapsed ? { expandedParents: {} } : {}),
             groups: state.groups.map((g) => ({ ...g, collapsed })),
           };
         }),
@@ -1068,6 +1076,10 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
           threadLabels: cleanedThreadLabels,
           summitDensity: persisted.summitDensity === "compact" ? "compact" : "comfortable",
           filters: normalizeFilters(persisted.filters ?? currentState.filters),
+          expandedParents:
+            persisted.expandedParents && typeof persisted.expandedParents === "object"
+              ? persisted.expandedParents
+              : {},
           savedLenses: mergedLenses,
           threadLinks: Array.isArray(persisted.threadLinks) ? persisted.threadLinks : [],
           swarmPresets: normalizeSwarmPresets(persisted.swarmPresets),
@@ -1088,7 +1100,8 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
         threadLabels: state.threadLabels,
         parentByThreadKey: state.parentByThreadKey,
         threadLinks: state.threadLinks,
-        collapsedParents: state.collapsedParents,
+        filters: state.filters,
+        expandedParents: state.expandedParents,
         collapsedSections: state.collapsedSections,
         openTabKeys: state.openTabKeys,
         activeTabKey: state.activeTabKey,
