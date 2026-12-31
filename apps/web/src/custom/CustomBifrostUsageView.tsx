@@ -555,11 +555,69 @@ export function CustomBifrostUsageView() {
                         })}
                       </div>
                     ) : !prov.balance ? (
-                      <p className="mt-3 text-2xs text-muted-foreground">
-                        {prov.upstreamSupported
-                          ? "Account telemetry available — no credit balance or percentage window reported."
-                          : "No public upstream usage API — tracking via Bifrost gateway logs below."}
-                      </p>
+                      (() => {
+                        const meta = prov.meta ?? {};
+                        const monthTokens =
+                          typeof meta.monthTokens === "number" ? meta.monthTokens : null;
+                        const monthCached =
+                          typeof meta.monthCachedTokens === "number" ? meta.monthCachedTokens : null;
+                        const cachePct =
+                          typeof meta.monthCacheHitPct === "number" ? meta.monthCacheHitPct : null;
+                        const tier =
+                          meta.rateLimitTier !== undefined ? String(meta.rateLimitTier) : null;
+                        const topModels = Array.isArray(meta.topModels)
+                          ? (meta.topModels as Array<{ model?: string; tokens?: number }>)
+                          : [];
+                        const note = typeof meta.note === "string" ? meta.note : null;
+
+                        if (monthTokens !== null || tier !== null) {
+                          return (
+                            <div className="mt-3 space-y-2">
+                              <div className="rounded-lg border border-border/70 bg-background/60 px-3 py-2">
+                                {monthTokens !== null ? (
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-3xs text-muted-foreground">
+                                      30d Account Tokens
+                                    </span>
+                                    <span className="font-mono text-sm font-semibold tabular-nums text-foreground">
+                                      {formatTokens(monthTokens)}
+                                    </span>
+                                  </div>
+                                ) : null}
+                                {monthCached !== null || tier !== null ? (
+                                  <div className="mt-1 flex items-center justify-between font-mono text-3xs text-muted-foreground tabular-nums">
+                                    <span>
+                                      {monthCached !== null
+                                        ? `${formatTokens(monthCached)} cached${cachePct !== null ? ` (${cachePct}%)` : ""}`
+                                        : ""}
+                                    </span>
+                                    {tier !== null ? <span>Tier {tier}</span> : null}
+                                  </div>
+                                ) : null}
+                                {topModels.length > 0 ? (
+                                  <div className="mt-1.5 border-t border-border/50 pt-1.5 font-mono text-3xs text-muted-foreground">
+                                    {topModels
+                                      .map((m) => `${m.model ?? "model"} (${formatTokens(m.tokens ?? 0)})`)
+                                      .join(" · ")}
+                                  </div>
+                                ) : null}
+                              </div>
+                              {note ? (
+                                <p className="text-3xs text-muted-foreground">{note}</p>
+                              ) : null}
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <p className="mt-3 text-2xs text-muted-foreground">
+                            {note ??
+                              (prov.upstreamSupported
+                                ? "Account telemetry available — no credit balance or percentage window reported."
+                                : "No public upstream usage API — tracking via Bifrost gateway logs below.")}
+                          </p>
+                        );
+                      })()
                     ) : null}
 
                     {/* Warning / Error */}
