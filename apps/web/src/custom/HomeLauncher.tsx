@@ -550,7 +550,7 @@ export function HomeLauncher({
           event.preventDefault();
           void launch();
         }}
-        className="rounded-[18px] border border-border bg-card p-2.5 shadow-[0_10px_43px_rgb(15_47_119/9%)] transition-[border-color,box-shadow] focus-within:border-(--summit-accent)/55 focus-within:ring-3 focus-within:ring-(--summit-accent)/10 dark:shadow-[0_18px_44px_-14px_rgb(0_0_0/70%)]"
+        className="rounded-[14px] border border-foreground/15 bg-card p-3 shadow-[0_2px_14px_rgb(0_0_0/5%)] transition-[border-color,box-shadow] focus-within:border-(--summit-accent) focus-within:ring-3 focus-within:ring-(--summit-accent)/15 dark:border-white/15 dark:shadow-[0_6px_24px_rgb(0_0_0/38%)]"
       >
         <label htmlFor={inputId} className="sr-only">
           Describe a task

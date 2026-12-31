@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import {
   ActivityIcon,
+  AlertCircleIcon,
   ArchiveIcon,
   ArrowDownIcon,
   ArrowUpIcon,
@@ -230,7 +231,7 @@ function SectionHeading({
         type="button"
         aria-expanded={!collapsed}
         onClick={onToggle}
-        className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+        className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 text-left text-[11px] font-semibold tracking-[0.04em] text-muted-foreground uppercase transition-colors hover:text-foreground"
       >
         <ChevronRightIcon
           className={cn("size-3 shrink-0 transition-transform", !collapsed && "rotate-90")}
@@ -652,16 +653,40 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
     [filteredThreads, parentsWithWorkingChild],
   );
 
-  const pinnedThreads = useMemo(
+  const needsYouThreads = useMemo(
     () =>
       filteredThreads
-        .filter((t) => t.pinned && isVisibleSidebarRoot(t.key, effectiveParentOf, filteredKeySet))
+        .filter(
+          (t) =>
+            t.hasPendingApproval &&
+            isVisibleSidebarRoot(t.key, effectiveParentOf, filteredKeySet),
+        )
         .sort((a, b) => b.updatedAtMs - a.updatedAtMs),
     [filteredThreads, effectiveParentOf, filteredKeySet],
   );
 
+  const needsYouKeySet = useMemo(
+    () => new Set(needsYouThreads.map((t) => t.key)),
+    [needsYouThreads],
+  );
+
+  const pinnedThreads = useMemo(
+    () =>
+      filteredThreads
+        .filter(
+          (t) =>
+            t.pinned &&
+            !needsYouKeySet.has(t.key) &&
+            isVisibleSidebarRoot(t.key, effectiveParentOf, filteredKeySet),
+        )
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs),
+    [filteredThreads, needsYouKeySet, effectiveParentOf, filteredKeySet],
+  );
+
   const workingThreads = useMemo(() => {
-    const rawWorking = filteredThreads.filter((t) => !t.pinned && t.status === "working");
+    const rawWorking = filteredThreads.filter(
+      (t) => !t.pinned && !needsYouKeySet.has(t.key) && t.status === "working",
+    );
     const rawSet = new Set(rawWorking.map((t) => t.key));
     return rawWorking
       .filter((t) => {
@@ -669,7 +694,7 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
         return !parent || !rawSet.has(parent);
       })
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
-  }, [filteredThreads, effectiveParentOf]);
+  }, [filteredThreads, needsYouKeySet, effectiveParentOf]);
 
   const workingKeySet = useMemo(() => new Set(workingThreads.map((t) => t.key)), [workingThreads]);
   const pinnedKeySet = useMemo(() => new Set(pinnedThreads.map((t) => t.key)), [pinnedThreads]);
@@ -678,11 +703,12 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
     () =>
       filteredThreads.filter(
         (t) =>
+          !needsYouKeySet.has(t.key) &&
           !pinnedKeySet.has(t.key) &&
           !workingKeySet.has(t.key) &&
           isVisibleSidebarRoot(t.key, effectiveParentOf, filteredKeySet),
       ),
-    [filteredThreads, pinnedKeySet, workingKeySet, effectiveParentOf, filteredKeySet],
+    [filteredThreads, needsYouKeySet, pinnedKeySet, workingKeySet, effectiveParentOf, filteredKeySet],
   );
 
   const topLevelGroups = useMemo(
@@ -1005,11 +1031,10 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
                 {threadLabelItems.map((label) => (
                   <span
                     key={label.id}
-                    className="shrink-0 rounded-[5px] border px-1.25 text-3xs leading-3.5 font-semibold"
-                    style={getLabelBadgeStyle(label.color)}
-                  >
-                    {label.name}
-                  </span>
+                    title={label.name}
+                    className="size-1.75 shrink-0 rounded-full"
+                    style={{ backgroundColor: label.color }}
+                  />
                 ))}
               </div>
             )}
@@ -1549,6 +1574,45 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
               </button>
             ))}
           </div>
+
+          {/* Live Pulse Strip (only shown when threads need attention or are actively working) */}
+          {needsYouThreads.length > 0 || workingThreads.length > 0 ? (
+            <div className="flex items-center gap-1.5">
+              {needsYouThreads.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const first = needsYouThreads[0];
+                    if (first) openThread(first);
+                  }}
+                  className="summit-num inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/12 px-2 py-1 text-[11.5px] font-semibold text-(--summit-wait) transition-colors hover:bg-amber-500/20"
+                  title="Jump to next thread needing approval (Alt+J)"
+                >
+                  <span className="size-1.5 rounded-full bg-current" />
+                  {needsYouThreads.length} need you
+                </button>
+              ) : null}
+              {workingThreads.length > 0 ? (
+                <button
+                  type="button"
+                  aria-pressed={filters.statuses.length === 1 && filters.statuses[0] === "working"}
+                  onClick={() =>
+                    setFilter(
+                      "statuses",
+                      filters.statuses.length === 1 && filters.statuses[0] === "working"
+                        ? []
+                        : ["working"],
+                    )
+                  }
+                  className="summit-num inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 text-[11.5px] font-semibold text-(--summit-live) transition-colors hover:bg-emerald-500/18"
+                  title="Filter to working threads"
+                >
+                  <span className="size-1.5 rounded-full bg-current" />
+                  {workingThreads.length} working
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         {/* Machines. One machine needs no picker. */}
@@ -2211,6 +2275,25 @@ export function CustomSidebarShell({ routeReveal }: { routeReveal: SidebarRouteR
                     </div>
                   );
                 })}
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
+        {/* 0b. NEEDS YOU (pinned at top whenever approvals are waiting) */}
+        {needsYouThreads.length > 0 ? (
+          <section>
+            <SectionHeading
+              label="Needs you"
+              count={needsYouThreads.length}
+              collapsed={Boolean(collapsedSections["needs-you"])}
+              onToggle={() => toggleSectionCollapsed("needs-you")}
+              Icon={AlertCircleIcon}
+              iconClass="text-amber-500"
+            />
+            {!collapsedSections["needs-you"] ? (
+              <div className="space-y-px">
+                {renderThreadList("needs-you", needsYouThreads)}
               </div>
             ) : null}
           </section>

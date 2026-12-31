@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useLocation } from "@tanstack/react-router";
 
 import { CustomAmpView } from "./CustomAmpView";
+import { CustomBifrostUsageView } from "./CustomBifrostUsageView";
 import { CustomHomeView } from "./CustomHomeView";
 import { CustomProjectsView } from "./CustomProjectsView";
 import { CustomSpaceView } from "./CustomSpaceView";
@@ -47,6 +48,10 @@ export function CustomMainSurface({ children }: { children: ReactNode }) {
         initialThreadId={activeSurface.threadId ?? null}
       />
     );
+  }
+
+  if (activeSurface.kind === "bifrost") {
+    return <CustomBifrostUsageView />;
   }
 
   return <CustomSpaceView groupId={activeSurface.groupId} />;

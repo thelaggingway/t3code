@@ -21,12 +21,12 @@ function useActiveKind() {
   return useCustomWorkspaceStore((s) => s.activeSurface.kind);
 }
 
-/** Ridge: named rows for the 3 primary surfaces (Home, Projects, Swarm Spaces). */
+/** Compact 2x2 nav grid for the 4 Silver Falcon surfaces (Home, Projects, Swarms, Amp). */
 export function SidebarViewList({ signals, onNavigate }: SidebarViewsProps) {
   const activeKind = useActiveKind();
 
   return (
-    <nav aria-label="Workspace views" className="space-y-px">
+    <nav aria-label="Workspace views" className="grid grid-cols-2 gap-1">
       {CUSTOM_VIEWS.map((view) => {
         const active = view.kind === activeKind;
         return (
@@ -40,23 +40,17 @@ export function SidebarViewList({ signals, onNavigate }: SidebarViewsProps) {
             }}
             title={`${view.description} (${view.shortcut})`}
             className={cn(
-              "group/view flex h-7.5 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[0.8125rem] font-medium transition-colors",
+              "group/view flex h-7.5 min-w-0 items-center gap-1.5 rounded-lg px-2 text-left text-[12.5px] font-medium transition-colors",
               active
                 ? "bg-(--summit-soft) text-(--summit-accent)"
                 : "text-foreground/85 hover:bg-sidebar-row-hover hover:text-foreground",
             )}
           >
             <view.Icon
-              className={cn("size-4 shrink-0", active ? "text-(--summit-accent)" : view.iconClass)}
+              className={cn("size-3.75 shrink-0", active ? "text-(--summit-accent)" : view.iconClass)}
             />
-            <span className="min-w-0 flex-1 truncate">{view.label}</span>
-            {signals[view.kind] ? (
-              <ViewSignalBadge signal={signals[view.kind]} />
-            ) : (
-              <kbd className="font-sans text-3xs text-muted-foreground opacity-0 transition-opacity group-hover/view:opacity-100">
-                {view.shortcut}
-              </kbd>
-            )}
+            <span className="min-w-0 flex-1 truncate">{view.shortLabel}</span>
+            {signals[view.kind] ? <ViewSignalBadge signal={signals[view.kind]} /> : null}
           </button>
         );
       })}
@@ -64,11 +58,11 @@ export function SidebarViewList({ signals, onNavigate }: SidebarViewsProps) {
   );
 }
 
-/** Compact rows & phones: 3 views cleanly spaced in a single row. */
+/** Compact rows & phones: 4 views cleanly spaced in a 2x2 grid. */
 export function SidebarViewStrip({ signals, onNavigate }: SidebarViewsProps) {
   const activeKind = useActiveKind();
   return (
-    <nav aria-label="Workspace views" className="grid grid-cols-3 gap-1">
+    <nav aria-label="Workspace views" className="grid grid-cols-2 gap-1">
       {CUSTOM_VIEWS.map((view) => {
         const active = view.kind === activeKind;
         return (

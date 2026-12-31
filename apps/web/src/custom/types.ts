@@ -14,7 +14,8 @@ export type CustomSurface =
   | { kind: "projects"; projectSlug?: string | null; tab?: ProjectHubTab }
   | { kind: "space"; groupId: string }
   | { kind: "swarm"; swarmId: string | null }
-  | { kind: "amp"; tab?: AmpSurfaceTab; threadId?: string | null };
+  | { kind: "amp"; tab?: AmpSurfaceTab; threadId?: string | null }
+  | { kind: "bifrost" };
 
 export type ProjectExecutionTarget = "host" | "instabox";
 export type InstaBoxVmSize = "2cpu-4gb" | "4cpu-8gb" | "8cpu-16gb" | "16cpu-32gb";

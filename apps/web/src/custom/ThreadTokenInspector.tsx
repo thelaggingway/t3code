@@ -163,7 +163,7 @@ function buildDemoPerformance(seed: number, bump: number): ThreadPerformanceSumm
   };
 }
 
-export function ThreadTokenInspector() {
+export function ThreadTokenInspector({ embedded = false }: { readonly embedded?: boolean } = {}) {
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const [demoTurnBump, setDemoTurnBump] = useState(0);
@@ -176,7 +176,7 @@ export function ThreadTokenInspector() {
   const routeRef = useMemo(() => parseRouteThreadRef(location.pathname), [location.pathname]);
   const projection = useThreadProjection(routeRef);
   const proj = projection?.projection;
-  const turnItemsPerfKey = open ? proj?.turnItems : proj?.turnItems.length;
+  const turnItemsPerfKey = open || embedded ? proj?.turnItems : proj?.turnItems.length;
   const livePerformance = useMemo(
     () => computeThreadPerformance(proj),
     // Skip O(turnItems) recomputation on streaming text deltas while the popover is closed.
@@ -369,6 +369,315 @@ export function ThreadTokenInspector() {
       : null;
   const latestAvgTps = performance.latestCompletedTurn?.avgTps ?? null;
 
+  const panelContent = (
+    <>
+      <div className="mb-2 flex items-start justify-between gap-2 border-b border-border pb-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 font-semibold text-foreground">
+            <ActivityIcon className="size-3.5 text-sky-400" />
+            <span className="truncate">Thread Token &amp; Speed Telemetry</span>
+          </div>
+          <div className="mt-0.5 truncate text-2xs text-muted-foreground">
+            {stats.threadTitle} · {stats.environmentLabel}
+            {stats.branch ? ` (${stats.branch})` : ""}
+          </div>
+        </div>
+        {embedded ? null : (
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <XIcon className="size-3.5" />
+          </button>
+        )}
+      </div>
+
+      {/* Context window bar */}
+      <div className="mb-2.5">
+        <div className="mb-1 flex items-center justify-between text-2xs">
+          <span className="text-muted-foreground">Context Window</span>
+          <span className="font-medium tabular-nums">
+            {fmtTokens(stats.usedTokens)}
+            {stats.maxTokens ? ` / ${fmtTokens(stats.maxTokens)} (${pct}%)` : ""}
+          </span>
+        </div>
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+          <div
+            className={cn(
+              "h-full rounded-full transition-all",
+              pct != null && pct >= 80 ? "bg-amber-400" : "bg-sky-400",
+            )}
+            style={{ width: `${pct ?? 0}%` }}
+          />
+        </div>
+        {stats.autoCompactThreshold ? (
+          <div className="mt-1 text-3xs text-muted-foreground">
+            Auto-compact threshold: {fmtTokens(stats.autoCompactThreshold)}
+          </div>
+        ) : null}
+      </div>
+
+      {/* Cumulative Thread Totals + Last Turn (or compact notice if provider only reports context window) */}
+      {stats.totalProcessedTokens != null ||
+      stats.inputTokens != null ||
+      stats.outputTokens != null ||
+      stats.lastInputTokens != null ||
+      stats.lastOutputTokens != null ? (
+        <>
+          <div className="mb-2.5 rounded-lg border border-border bg-muted/25 p-2">
+            <div className="mb-1.5 flex items-center justify-between text-2xs font-medium text-muted-foreground">
+              <span>Thread Totals</span>
+              {stats.costLabel ? (
+                <span className="font-mono text-emerald-500">{stats.costLabel}</span>
+              ) : null}
+            </div>
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1 tabular-nums">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Total processed</span>
+                <span className="font-medium">{fmtTokens(stats.totalProcessedTokens)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Cache hit</span>
+                <span className="font-medium text-emerald-500">
+                  {stats.cacheHitPct != null ? `${stats.cacheHitPct}%` : "—"}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Uncached in</span>
+                <span className="font-medium">{fmtTokens(stats.uncachedInputTokens)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Cached in</span>
+                <span className="font-medium text-emerald-500">
+                  {fmtTokens(stats.cachedInputTokens)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Output</span>
+                <span className="font-medium">{fmtTokens(stats.outputTokens)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Reasoning</span>
+                <span className="font-medium text-violet-500">
+                  {fmtTokens(stats.reasoningOutputTokens)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-border bg-muted/25 p-2">
+            <div className="mb-1.5 flex items-center justify-between text-2xs font-medium text-muted-foreground">
+              <span className="inline-flex items-center gap-1">
+                <CpuIcon className="size-3" />
+                Last Turn
+              </span>
+              <span className="font-normal normal-case text-muted-foreground">
+                {stats.toolUses != null ? `${stats.toolUses} tools` : ""}
+                {stats.toolUses != null && stats.durationMs != null ? " · " : ""}
+                {stats.durationMs != null ? fmtDuration(stats.durationMs) : ""}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1 tabular-nums">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Uncached in</span>
+                <span className="font-medium">{fmtTokens(stats.lastUncachedInputTokens)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Cached in</span>
+                <span className="font-medium text-emerald-500">
+                  {fmtTokens(stats.lastCachedInputTokens)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Output</span>
+                <span className="font-medium">{fmtTokens(stats.lastOutputTokens)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Reasoning</span>
+                <span className="font-medium text-violet-500">
+                  {fmtTokens(stats.lastReasoningOutputTokens)}
+                </span>
+              </div>
+            </div>
+          </div>
+        </>
+      ) : (
+        <div className="rounded-lg border border-border bg-muted/25 px-2.5 py-2 text-2xs text-muted-foreground">
+          Detailed input/output/cache breakdown is not reported by this provider (context window
+          only).
+        </div>
+      )}
+
+      {/* Performance (Timing & Turn-Averaged Throughput) */}
+      {performance.totalTurnCount > 0 ? (
+        <div className="mt-2.5 rounded-lg border border-border bg-muted/25 p-2">
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-2xs font-medium text-muted-foreground">
+            <span className="inline-flex items-center gap-1" title={TPS_TOOLTIP}>
+              <TimerIcon className="size-3 text-sky-400" />
+              Performance
+            </span>
+            <span
+              className="font-normal tabular-nums text-muted-foreground"
+              title="Turns with complete provider-reported output tokens out of completed root turns"
+            >
+              TPS: {performance.tpsEligibleTurnCount}/{performance.completedTurnCount} turns
+            </span>
+          </div>
+
+          <div className="mb-2 grid grid-cols-3 gap-1.5 tabular-nums">
+            <div
+              className="rounded-md border border-border/60 bg-background/40 px-2 py-1"
+              title="Median approximate time to first output across completed root turns"
+            >
+              <div className="text-3xs text-muted-foreground">Med ≈TTFT</div>
+              <div className="font-medium text-foreground">
+                {formatTtftMs(performance.medianTtftMs)}
+              </div>
+            </div>
+            <div
+              className="rounded-md border border-border/60 bg-background/40 px-2 py-1"
+              title="Median total duration across completed root turns"
+            >
+              <div className="text-3xs text-muted-foreground">Med Dur</div>
+              <div className="font-medium text-foreground">
+                {formatDurationMs(performance.medianDurationMs)}
+              </div>
+            </div>
+            <div
+              className="rounded-md border border-border/60 bg-background/40 px-2 py-1"
+              title={TPS_TOOLTIP}
+            >
+              <div className="text-3xs text-muted-foreground">Avg tok/s</div>
+              <div className="font-medium text-sky-400">
+                {formatTps(performance.weightedAvgTps)}
+              </div>
+            </div>
+          </div>
+
+          <div className="max-h-40 overflow-y-auto rounded-md border border-border/50 bg-background/30">
+            <table className="w-full border-collapse text-2xs tabular-nums">
+              <thead className="sticky top-0 bg-popover/95 text-3xs text-muted-foreground">
+                <tr className="border-b border-border/60">
+                  <th className="px-1.5 py-1 text-left font-medium">Turn</th>
+                  <th
+                    className="px-1.5 py-1 text-right font-medium"
+                    title="Approximate time to first assistant, reasoning, or plan item"
+                  >
+                    ≈TTFT
+                  </th>
+                  <th className="px-1.5 py-1 text-right font-medium">Dur</th>
+                  <th className="px-1.5 py-1 text-right font-medium">Out</th>
+                  <th className="px-1.5 py-1 text-right font-medium" title={TPS_TOOLTIP}>
+                    tok/s
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {performance.turns.map((row) => {
+                  const tpsTitle = [
+                    row.model ? `Model: ${row.model}` : null,
+                    row.postTtftTps != null
+                      ? `Post-TTFT: ${formatTps(row.postTtftTps)} tok/s`
+                      : null,
+                    row.reasoningTokens != null && row.reasoningTokens > 0
+                      ? `Includes ${fmtTokens(row.reasoningTokens)} reasoning`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
+                  return (
+                    <tr
+                      key={row.providerTurnId}
+                      className="border-b border-border/30 last:border-b-0 hover:bg-accent/40"
+                    >
+                      <td className="px-1.5 py-1 text-left text-muted-foreground">
+                        #{row.displayIndex}
+                        {row.isRunning ? (
+                          <span className="ml-1 inline-block size-1.5 rounded-full bg-sky-400 align-middle" />
+                        ) : null}
+                      </td>
+                      <td
+                        className="px-1.5 py-1 text-right"
+                        title={
+                          row.ttftSuppressed
+                            ? "Suppressed: earlier output items may be folded in history"
+                            : undefined
+                        }
+                      >
+                        {formatTtftMs(row.ttftMs)}
+                      </td>
+                      <td className="px-1.5 py-1 text-right">
+                        {row.isRunning && row.startedAtMs != null ? (
+                          <RunningTurnElapsed startedAtMs={row.startedAtMs} />
+                        ) : (
+                          formatDurationMs(row.durationMs)
+                        )}
+                      </td>
+                      <td className="px-1.5 py-1 text-right">{fmtTokens(row.outputTokens)}</td>
+                      <td
+                        className={cn(
+                          "px-1.5 py-1 text-right font-medium",
+                          row.avgTps != null ? "text-sky-400" : "text-muted-foreground",
+                        )}
+                        title={tpsTitle || undefined}
+                      >
+                        {row.isRunning ? "…" : formatTps(row.avgTps)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
+
+      {stats.isDemo ? (
+        <div className="mt-2 flex items-center justify-between text-2xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1">
+            <SparklesIcon className="size-3 text-amber-400" />
+            {previewSample ? "Sample preview" : "Demo telemetry"}
+          </span>
+          <div className="flex items-center gap-1">
+            {previewSample ? (
+              <button
+                type="button"
+                onClick={() => setPreviewSample(false)}
+                className="rounded border border-border px-1.5 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                Live
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setDemoTurnBump((n) => n + 1)}
+              className="inline-flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-foreground hover:bg-accent"
+            >
+              <RefreshCwIcon className="size-2.5" />
+              Simulate turn
+            </button>
+          </div>
+        </div>
+      ) : stats.usedTokens === 0 ? (
+        <div className="mt-2 flex items-center justify-between text-2xs text-muted-foreground">
+          <span>No token data (Replay / new thread)</span>
+          <button
+            type="button"
+            onClick={() => setPreviewSample(true)}
+            className="rounded border border-border px-1.5 py-0.5 text-foreground hover:bg-accent"
+          >
+            Preview sample
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+
+  if (embedded) {
+    return <div className="text-xs text-popover-foreground">{panelContent}</div>;
+  }
+
   return (
     <div className="relative">
       <button
@@ -405,304 +714,7 @@ export function ThreadTokenInspector() {
 
       {open ? (
         <div className="fixed right-3 bottom-9 z-50 w-96 max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-popover p-3 text-xs text-popover-foreground shadow-2xl">
-          <div className="mb-2 flex items-start justify-between gap-2 border-b border-border pb-2">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 font-semibold text-foreground">
-                <ActivityIcon className="size-3.5 text-sky-400" />
-                <span className="truncate">Thread Token Telemetry</span>
-              </div>
-              <div className="mt-0.5 truncate text-2xs text-muted-foreground">
-                {stats.threadTitle} · {stats.environmentLabel}
-                {stats.branch ? ` (${stats.branch})` : ""}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              <XIcon className="size-3.5" />
-            </button>
-          </div>
-
-          {/* Context window bar */}
-          <div className="mb-2.5">
-            <div className="mb-1 flex items-center justify-between text-2xs">
-              <span className="text-muted-foreground">Context Window</span>
-              <span className="font-medium tabular-nums">
-                {fmtTokens(stats.usedTokens)}
-                {stats.maxTokens ? ` / ${fmtTokens(stats.maxTokens)} (${pct}%)` : ""}
-              </span>
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-              <div
-                className={cn(
-                  "h-full rounded-full transition-all",
-                  pct != null && pct >= 80 ? "bg-amber-400" : "bg-sky-400",
-                )}
-                style={{ width: `${pct ?? 0}%` }}
-              />
-            </div>
-            {stats.autoCompactThreshold ? (
-              <div className="mt-1 text-3xs text-muted-foreground">
-                Auto-compact threshold: {fmtTokens(stats.autoCompactThreshold)}
-              </div>
-            ) : null}
-          </div>
-
-          {/* Cumulative Thread Totals + Last Turn (or compact notice if provider only reports context window) */}
-          {stats.totalProcessedTokens != null ||
-          stats.inputTokens != null ||
-          stats.outputTokens != null ||
-          stats.lastInputTokens != null ||
-          stats.lastOutputTokens != null ? (
-            <>
-              <div className="mb-2.5 rounded-lg border border-border bg-muted/25 p-2">
-                <div className="mb-1.5 flex items-center justify-between text-2xs font-medium text-muted-foreground">
-                  <span>Thread Totals</span>
-                  {stats.costLabel ? (
-                    <span className="font-mono text-emerald-500">{stats.costLabel}</span>
-                  ) : null}
-                </div>
-                <div className="grid grid-cols-2 gap-x-3 gap-y-1 tabular-nums">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Total processed</span>
-                    <span className="font-medium">{fmtTokens(stats.totalProcessedTokens)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Cache hit</span>
-                    <span className="font-medium text-emerald-500">
-                      {stats.cacheHitPct != null ? `${stats.cacheHitPct}%` : "—"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Uncached in</span>
-                    <span className="font-medium">{fmtTokens(stats.uncachedInputTokens)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Cached in</span>
-                    <span className="font-medium text-emerald-500">
-                      {fmtTokens(stats.cachedInputTokens)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Output</span>
-                    <span className="font-medium">{fmtTokens(stats.outputTokens)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Reasoning</span>
-                    <span className="font-medium text-violet-500">
-                      {fmtTokens(stats.reasoningOutputTokens)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-lg border border-border bg-muted/25 p-2">
-                <div className="mb-1.5 flex items-center justify-between text-2xs font-medium text-muted-foreground">
-                  <span className="inline-flex items-center gap-1">
-                    <CpuIcon className="size-3" />
-                    Last Turn
-                  </span>
-                  <span className="font-normal normal-case text-muted-foreground">
-                    {stats.toolUses != null ? `${stats.toolUses} tools` : ""}
-                    {stats.toolUses != null && stats.durationMs != null ? " · " : ""}
-                    {stats.durationMs != null ? fmtDuration(stats.durationMs) : ""}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-x-3 gap-y-1 tabular-nums">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Uncached in</span>
-                    <span className="font-medium">{fmtTokens(stats.lastUncachedInputTokens)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Cached in</span>
-                    <span className="font-medium text-emerald-500">
-                      {fmtTokens(stats.lastCachedInputTokens)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Output</span>
-                    <span className="font-medium">{fmtTokens(stats.lastOutputTokens)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Reasoning</span>
-                    <span className="font-medium text-violet-500">
-                      {fmtTokens(stats.lastReasoningOutputTokens)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="rounded-lg border border-border bg-muted/25 px-2.5 py-2 text-2xs text-muted-foreground">
-              Detailed input/output/cache breakdown is not reported by this provider (context window
-              only).
-            </div>
-          )}
-
-          {/* Performance (Timing & Turn-Averaged Throughput) */}
-          {performance.totalTurnCount > 0 ? (
-            <div className="mt-2.5 rounded-lg border border-border bg-muted/25 p-2">
-              <div className="mb-1.5 flex items-center justify-between gap-2 text-2xs font-medium text-muted-foreground">
-                <span className="inline-flex items-center gap-1" title={TPS_TOOLTIP}>
-                  <TimerIcon className="size-3 text-sky-400" />
-                  Performance
-                </span>
-                <span
-                  className="font-normal tabular-nums text-muted-foreground"
-                  title="Turns with complete provider-reported output tokens out of completed root turns"
-                >
-                  TPS: {performance.tpsEligibleTurnCount}/{performance.completedTurnCount} turns
-                </span>
-              </div>
-
-              <div className="mb-2 grid grid-cols-3 gap-1.5 tabular-nums">
-                <div
-                  className="rounded-md border border-border/60 bg-background/40 px-2 py-1"
-                  title="Median approximate time to first output across completed root turns"
-                >
-                  <div className="text-3xs text-muted-foreground">Med ≈TTFT</div>
-                  <div className="font-medium text-foreground">
-                    {formatTtftMs(performance.medianTtftMs)}
-                  </div>
-                </div>
-                <div
-                  className="rounded-md border border-border/60 bg-background/40 px-2 py-1"
-                  title="Median total duration across completed root turns"
-                >
-                  <div className="text-3xs text-muted-foreground">Med Dur</div>
-                  <div className="font-medium text-foreground">
-                    {formatDurationMs(performance.medianDurationMs)}
-                  </div>
-                </div>
-                <div
-                  className="rounded-md border border-border/60 bg-background/40 px-2 py-1"
-                  title={TPS_TOOLTIP}
-                >
-                  <div className="text-3xs text-muted-foreground">Avg tok/s</div>
-                  <div className="font-medium text-sky-400">
-                    {formatTps(performance.weightedAvgTps)}
-                  </div>
-                </div>
-              </div>
-
-              <div className="max-h-40 overflow-y-auto rounded-md border border-border/50 bg-background/30">
-                <table className="w-full border-collapse text-2xs tabular-nums">
-                  <thead className="sticky top-0 bg-popover/95 text-3xs text-muted-foreground">
-                    <tr className="border-b border-border/60">
-                      <th className="px-1.5 py-1 text-left font-medium">Turn</th>
-                      <th
-                        className="px-1.5 py-1 text-right font-medium"
-                        title="Approximate time to first assistant, reasoning, or plan item"
-                      >
-                        ≈TTFT
-                      </th>
-                      <th className="px-1.5 py-1 text-right font-medium">Dur</th>
-                      <th className="px-1.5 py-1 text-right font-medium">Out</th>
-                      <th className="px-1.5 py-1 text-right font-medium" title={TPS_TOOLTIP}>
-                        tok/s
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {performance.turns.map((row) => {
-                      const tpsTitle = [
-                        row.model ? `Model: ${row.model}` : null,
-                        row.postTtftTps != null
-                          ? `Post-TTFT: ${formatTps(row.postTtftTps)} tok/s`
-                          : null,
-                        row.reasoningTokens != null && row.reasoningTokens > 0
-                          ? `Includes ${fmtTokens(row.reasoningTokens)} reasoning`
-                          : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ");
-                      return (
-                        <tr
-                          key={row.providerTurnId}
-                          className="border-b border-border/30 last:border-b-0 hover:bg-accent/40"
-                        >
-                          <td className="px-1.5 py-1 text-left text-muted-foreground">
-                            #{row.displayIndex}
-                            {row.isRunning ? (
-                              <span className="ml-1 inline-block size-1.5 rounded-full bg-sky-400 align-middle" />
-                            ) : null}
-                          </td>
-                          <td
-                            className="px-1.5 py-1 text-right"
-                            title={
-                              row.ttftSuppressed
-                                ? "Suppressed: earlier output items may be folded in history"
-                                : undefined
-                            }
-                          >
-                            {formatTtftMs(row.ttftMs)}
-                          </td>
-                          <td className="px-1.5 py-1 text-right">
-                            {row.isRunning && row.startedAtMs != null ? (
-                              <RunningTurnElapsed startedAtMs={row.startedAtMs} />
-                            ) : (
-                              formatDurationMs(row.durationMs)
-                            )}
-                          </td>
-                          <td className="px-1.5 py-1 text-right">{fmtTokens(row.outputTokens)}</td>
-                          <td
-                            className={cn(
-                              "px-1.5 py-1 text-right font-medium",
-                              row.avgTps != null ? "text-sky-400" : "text-muted-foreground",
-                            )}
-                            title={tpsTitle || undefined}
-                          >
-                            {row.isRunning ? "…" : formatTps(row.avgTps)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          ) : null}
-
-          {stats.isDemo ? (
-            <div className="mt-2 flex items-center justify-between text-2xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1">
-                <SparklesIcon className="size-3 text-amber-400" />
-                {previewSample ? "Sample preview" : "Demo telemetry"}
-              </span>
-              <div className="flex items-center gap-1">
-                {previewSample ? (
-                  <button
-                    type="button"
-                    onClick={() => setPreviewSample(false)}
-                    className="rounded border border-border px-1.5 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                  >
-                    Live
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => setDemoTurnBump((n) => n + 1)}
-                  className="inline-flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-foreground hover:bg-accent"
-                >
-                  <RefreshCwIcon className="size-2.5" />
-                  Simulate turn
-                </button>
-              </div>
-            </div>
-          ) : stats.usedTokens === 0 ? (
-            <div className="mt-2 flex items-center justify-between text-2xs text-muted-foreground">
-              <span>No token data (Replay / new thread)</span>
-              <button
-                type="button"
-                onClick={() => setPreviewSample(true)}
-                className="rounded border border-border px-1.5 py-0.5 text-foreground hover:bg-accent"
-              >
-                Preview sample
-              </button>
-            </div>
-          ) : null}
+          {panelContent}
         </div>
       ) : null}
     </div>

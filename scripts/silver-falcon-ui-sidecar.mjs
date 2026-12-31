@@ -43,6 +43,16 @@ const SENTINEL_CONTROL_URL =
   process.env.T3_SENTINEL_CONTROL_URL || "https://instabox-sf-ctrl.laggingway.com";
 const BIFROST_SYNC_BIN =
   process.env.T3_BIFROST_SYNC_BIN || path.join(HOME, ".local", "bin", "bifrost-models-sync");
+const BIFROST_VK_BIN =
+  process.env.T3_BIFROST_VK_BIN || path.join(HOME, ".local", "bin", "bifrost-vk");
+const BIFROST_VK_FILE =
+  process.env.T3_BIFROST_VK_FILE || path.join(HOME, ".secrets", "bifrost-vk");
+const BIFROST_USAGE_URL =
+  process.env.T3_BIFROST_USAGE_URL || "https://pi-roam.tail3ca34c.ts.net:9092/v1/usage";
+const BIFROST_QUOTA_URL =
+  process.env.T3_BIFROST_QUOTA_URL || "https://pi-roam.tail3ca34c.ts.net:9092/v1/quota.json";
+const BIFROST_CACHE_TTL_MS = 45_000;
+const BIFROST_REFRESH_COOLDOWN_MS = 10_000;
 const AMP_TOKEN_FILE =
   process.env.T3_AMP_TOKEN_FILE || path.join(HOME, ".secrets", "amp-api-token");
 const AMP_DEFAULT_ORIGIN = process.env.T3_AMP_ORIGIN || "https://ampcode.com";
@@ -79,6 +89,95 @@ fs.mkdirSync(path.dirname(WORKSPACE_SYNC_FILE), { recursive: true });
 
 let ghReposCache = { at: 0, repos: [] };
 let ampCatalogCache = { at: 0, projects: [], profiles: [] };
+let bifrostUsageCache = { at: 0, data: null };
+let bifrostQuotaCache = { at: 0, data: null };
+
+function scrubBifrostSecret(text, vk = "") {
+  let out = String(text || "").trim();
+  if (vk && vk.length >= 6) {
+    out = out.split(vk).join("[redacted]");
+  }
+  out = out.replace(/sk-bf-[A-Za-z0-9_-]{4,}/gi, "[redacted]");
+  out = out.replace(/Bearer\s+\S+/gi, "Bearer [redacted]");
+  out = out.replace(/x-bf-vk\s*:\s*\S+/gi, "x-bf-vk: [redacted]");
+  return out.slice(0, 240);
+}
+
+async function readServerBifrostVk() {
+  const fromEnv = (process.env.BIFROST_API_KEY || process.env.T3_BIFROST_VK || "").trim();
+  if (fromEnv) return fromEnv;
+  try {
+    const raw = (await fsp.readFile(BIFROST_VK_FILE, "utf8")).trim();
+    if (raw) return raw;
+  } catch {
+    // fallback to helper binary
+  }
+  try {
+    const { stdout } = await execFileAsync(BIFROST_VK_BIN, [], {
+      timeout: 3_000,
+      maxBuffer: 4096,
+      encoding: "utf8",
+    });
+    return stdout.trim();
+  } catch {
+    return "";
+  }
+}
+
+async function fetchBifrostEndpoint(targetUrl, cacheSlot, forceRefresh = false) {
+  const now = Date.now();
+  if (cacheSlot.data) {
+    const age = now - cacheSlot.at;
+    if (!forceRefresh && age < BIFROST_CACHE_TTL_MS) {
+      return { status: 200, data: cacheSlot.data };
+    }
+    if (forceRefresh && age < BIFROST_REFRESH_COOLDOWN_MS) {
+      return { status: 200, data: cacheSlot.data };
+    }
+  }
+  const vk = await readServerBifrostVk();
+  if (!vk) {
+    return { status: 503, data: { error: "Bifrost virtual key not configured on host" } };
+  }
+  const upstreamUrl = forceRefresh
+    ? `${targetUrl}${targetUrl.includes("?") ? "&" : "?"}refresh=1`
+    : targetUrl;
+  try {
+    const resp = await fetch(upstreamUrl, {
+      method: "GET",
+      redirect: "error",
+      signal: AbortSignal.timeout(12_000),
+      headers: {
+        Authorization: `Bearer ${vk}`,
+        "x-bf-vk": vk,
+        Accept: "application/json",
+      },
+    });
+    const text = await resp.text();
+    let parsed = null;
+    try {
+      parsed = text ? JSON.parse(text) : null;
+    } catch {
+      parsed = null;
+    }
+    if (!resp.ok || !parsed || typeof parsed !== "object") {
+      throw new Error(`Upstream HTTP ${resp.status}`);
+    }
+    cacheSlot.at = Date.now();
+    cacheSlot.data = parsed;
+    return { status: 200, data: parsed };
+  } catch (err) {
+    const msg = scrubBifrostSecret(err instanceof Error ? err.message : "Bifrost usage fetch failed", vk);
+    if (cacheSlot.data) {
+      const stalePayload =
+        cacheSlot.data && typeof cacheSlot.data === "object" && "version" in cacheSlot.data && !("providers" in cacheSlot.data)
+          ? cacheSlot.data
+          : { ...cacheSlot.data, stale: true, lastError: msg };
+      return { status: 200, data: stalePayload };
+    }
+    return { status: 502, data: { error: msg } };
+  }
+}
 
 function readServerAmpToken() {
   try {
@@ -697,7 +796,7 @@ async function handleCustomApi(req, res, url) {
     return true;
   }
 
-  // 11. Bifrost models sync trigger
+  // 11. Bifrost models sync trigger + host-authenticated usage/quota bridge
   if (pathname === "/api/bifrost/sync" && req.method === "POST") {
     try {
       const { stdout } = await runCmd(BIFROST_SYNC_BIN, [], { timeoutMs: 60_000 });
@@ -705,6 +804,20 @@ async function handleCustomApi(req, res, url) {
     } catch (err) {
       sendJson(res, 500, { error: err instanceof Error ? err.message : "Bifrost sync failed" });
     }
+    return true;
+  }
+
+  if (pathname === "/api/bifrost/usage" && req.method === "GET") {
+    const forceRefresh = url.searchParams.get("refresh") === "1" || url.searchParams.get("refresh") === "true";
+    const result = await fetchBifrostEndpoint(BIFROST_USAGE_URL, bifrostUsageCache, forceRefresh);
+    sendJson(res, result.status, result.data);
+    return true;
+  }
+
+  if (pathname === "/api/bifrost/quota" && req.method === "GET") {
+    const forceRefresh = url.searchParams.get("refresh") === "1" || url.searchParams.get("refresh") === "true";
+    const result = await fetchBifrostEndpoint(BIFROST_QUOTA_URL, bifrostQuotaCache, forceRefresh);
+    sendJson(res, result.status, result.data);
     return true;
   }
 

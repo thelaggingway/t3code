@@ -233,6 +233,7 @@ interface CustomWorkspaceState {
   openHome: () => void;
   openProjects: (projectSlug?: string | null, tab?: ProjectHubTab) => void;
   openAmp: (opts?: { tab?: AmpSurfaceTab; threadId?: string | null }) => void;
+  openBifrost: () => void;
   openProjectCreateModal: () => void;
   closeProjectCreateModal: () => void;
   upsertProjectConfig: (config: ProjectWorkspaceConfig) => void;
@@ -495,6 +496,7 @@ export const useCustomWorkspaceStore = create<CustomWorkspaceState>()(
             },
           };
         }),
+      openBifrost: () => set({ activeSurface: { kind: "bifrost" } }),
       openProjectCreateModal: () => set({ projectCreateModalOpen: true }),
       closeProjectCreateModal: () => set({ projectCreateModalOpen: false }),
       upsertProjectConfig: (config) =>

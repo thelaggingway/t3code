@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import {
   FolderKanbanIcon,
+  GaugeIcon,
   HomeIcon,
   OrbitIcon,
   type LucideIcon,
@@ -62,6 +63,15 @@ export const CUSTOM_VIEWS: readonly CustomViewDefinition[] = [
     Icon: OrbitIcon,
     iconClass: "text-orange-500",
   },
+  {
+    kind: "bifrost",
+    label: "Bifrost",
+    shortLabel: "Bifrost",
+    description: "Upstream provider balances, quota windows & gateway spend",
+    shortcut: "Alt+U",
+    Icon: GaugeIcon,
+    iconClass: "text-sky-400",
+  },
 ];
 
 export const PRIMARY_VIEW_KINDS: ReadonlySet<CustomViewKind> = new Set([
@@ -69,6 +79,7 @@ export const PRIMARY_VIEW_KINDS: ReadonlySet<CustomViewKind> = new Set([
   "projects",
   "swarm",
   "amp",
+  "bifrost",
 ]);
 
 export interface CustomViewSignal {
@@ -88,6 +99,7 @@ export function toggleCustomView(kind: CustomViewKind): void {
     projects: () => store.openProjects(),
     swarm: () => store.openSwarm(),
     amp: () => store.openAmp(),
+    bifrost: store.openBifrost,
   };
   open[kind]();
 }

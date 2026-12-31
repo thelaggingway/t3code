@@ -213,11 +213,92 @@ export async function reserveSentinelThreadSize(
   );
 }
 
+export interface BifrostUsageWindow {
+  id: string;
+  kind: "session" | "weekly" | "monthly" | "other";
+  label: string;
+  usedPercent: number;
+  resetsAt?: string;
+  detail?: string;
+}
+
+export interface BifrostProviderBalance {
+  amount: number;
+  currency: string;
+  total?: number;
+  used?: number;
+  pending?: number;
+  reserved?: number;
+  unitAmount?: number;
+  unitLabel?: string;
+  granted?: number;
+  toppedUp?: number;
+  paid?: number;
+  trial?: number;
+  bonus?: number;
+}
+
+export interface BifrostProviderSpendWindow {
+  requests: number;
+  promptTokens?: number;
+  completionTokens?: number;
+  cachedReadTokens: number;
+  totalTokens: number;
+  costUsd: number;
+}
+
+export interface BifrostProviderUsageRow {
+  id: string;
+  name: string;
+  upstreamSupported: boolean;
+  status: string;
+  plan?: string | null;
+  windows: BifrostUsageWindow[];
+  balance?: BifrostProviderBalance | null;
+  checkedAt: string;
+  stale: boolean;
+  warning?: string;
+  error?: string;
+  lastError?: string;
+  meta?: Record<string, unknown>;
+  gatewaySpend?: {
+    "24h"?: BifrostProviderSpendWindow | null;
+    "7d"?: BifrostProviderSpendWindow | null;
+    "30d"?: BifrostProviderSpendWindow | null;
+  };
+}
+
+export interface BifrostUsageResponse {
+  ok: boolean;
+  version: number;
+  checkedAt: string;
+  stale?: boolean;
+  lastError?: string;
+  virtualKey: {
+    id?: string | null;
+    name?: string | null;
+    authorizedProviderCount: number;
+    budgets: unknown[];
+    rateLimits: unknown[];
+  };
+  gatewayTotals: {
+    "24h": BifrostProviderSpendWindow;
+    "7d": BifrostProviderSpendWindow;
+    "30d": BifrostProviderSpendWindow;
+  };
+  providers: BifrostProviderUsageRow[];
+}
+
 export async function triggerBifrostSync(): Promise<{ ok: boolean; output: string }> {
   return fetchJson<{ ok: boolean; output: string }>("/api/bifrost/sync", {
     method: "POST",
     body: JSON.stringify({}),
   });
+}
+
+export async function fetchBifrostUsage(forceRefresh = false): Promise<BifrostUsageResponse> {
+  const qs = forceRefresh ? "?refresh=1" : "";
+  return fetchJson<BifrostUsageResponse>(`/api/bifrost/usage${qs}`);
 }
 
 export function buildProjectStarterPreamble(input: {

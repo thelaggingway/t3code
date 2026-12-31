@@ -1,11 +1,11 @@
-import { LayoutGridIcon, SlidersHorizontalIcon } from "lucide-react";
+import { SearchIcon, SlidersHorizontalIcon } from "lucide-react";
 
 import { cn } from "../lib/utils";
 import { useAnchor } from "./SidebarViews";
 import { SummitAppearanceMenu } from "./SummitAppearanceMenu";
 import { SummitViewsDirectory } from "./SummitViewsDirectory";
 
-/** Views directory and compact appearance popover, for the top-right corner of every screen. */
+/** Sleek Command Palette trigger + quiet display menu in the top-right corner of every screen. */
 export function SummitTopControls({
   compact,
   className,
@@ -25,43 +25,49 @@ export function SummitTopControls({
     >
       <button
         type="button"
-        aria-label="Views"
+        aria-label="Jump to view or setting"
         aria-haspopup="dialog"
         aria-expanded={views.anchor !== null}
-        title="All views and pages"
+        title="Command palette (Alt+K)"
         onClick={(event) => {
           appearanceMenu.close();
           views.toggle(event.currentTarget);
         }}
         className={cn(
-          "inline-flex h-7.5 items-center gap-1.5 rounded-lg px-2 font-medium transition-colors",
+          "inline-flex h-7.5 items-center gap-1.5 rounded-lg border px-2 font-medium transition-colors",
           views.anchor
-            ? "bg-(--summit-soft) text-(--summit-accent)"
-            : "text-muted-foreground hover:bg-accent hover:text-foreground",
+            ? "border-(--summit-accent)/50 bg-(--summit-soft) text-(--summit-accent)"
+            : "border-border bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
         )}
       >
-        <LayoutGridIcon className="size-4" />
-        {compact ? null : "Views"}
+        <SearchIcon className="size-3.5 shrink-0" />
+        {compact ? null : (
+          <>
+            <span>Jump…</span>
+            <kbd className="rounded border border-border bg-muted/70 px-1 py-px font-mono text-[10px] leading-3.5 text-muted-foreground">
+              Alt+K
+            </kbd>
+          </>
+        )}
       </button>
       <button
         type="button"
-        aria-label="Appearance"
+        aria-label="Display & Stock UI"
         aria-haspopup="dialog"
         aria-expanded={appearanceMenu.anchor !== null}
-        title="Appearance & Stock UI toggle"
+        title="Display, theme & Stock UI"
         onClick={(event) => {
           views.close();
           appearanceMenu.toggle(event.currentTarget);
         }}
         className={cn(
-          "inline-flex h-7.5 items-center gap-1.5 rounded-lg border px-2 font-medium transition-colors",
+          "inline-flex size-7.5 items-center justify-center rounded-lg transition-colors",
           appearanceMenu.anchor
-            ? "border-(--summit-accent)/50 bg-(--summit-soft) text-(--summit-accent)"
-            : "border-border bg-card text-foreground hover:border-(--summit-accent)/50",
+            ? "bg-(--summit-soft) text-(--summit-accent)"
+            : "text-muted-foreground hover:bg-accent hover:text-foreground",
         )}
       >
-        <SlidersHorizontalIcon className="size-3.5 text-muted-foreground" />
-        {compact ? null : <span>Display</span>}
+        <SlidersHorizontalIcon className="size-3.75" />
       </button>
 
       {views.anchor ? <SummitViewsDirectory anchor={views.anchor} onClose={views.close} /> : null}

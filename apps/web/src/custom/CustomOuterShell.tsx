@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -6,11 +7,14 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   AlertCircleIcon,
   ChevronUpIcon,
+  GaugeIcon,
   LayersIcon,
   LayoutGridIcon,
   Minimize2Icon,
   PinIcon,
+  RefreshCwIcon,
   SlidersHorizontalIcon,
+  XIcon,
 } from "lucide-react";
 
 import { useSidebar } from "../components/ui/sidebar";
@@ -35,7 +39,11 @@ import {
 import { GroupContextPickerModal } from "./GroupContextPickerModal";
 import { ProjectCreateModal } from "./ProjectCreateModal";
 import { useAnchor } from "./SidebarViews";
-import { BottomBarSubscriptionQuotas } from "./SubscriptionQuotas";
+import {
+  BottomBarSubscriptionQuotas,
+  CompactSubscriptionQuotas,
+  useSubscriptionQuotas,
+} from "./SubscriptionQuotas";
 import { SummitAppearanceMenu } from "./SummitAppearanceMenu";
 import { SummitLandingRecents } from "./SummitLanding";
 import { isSummitPopoverOpen } from "./SummitPopover";
@@ -82,6 +90,7 @@ export function CustomOuterShell() {
   const closeProjectCreateModal = useCustomWorkspaceStore((s) => s.closeProjectCreateModal);
   const openSwarm = useCustomWorkspaceStore((s) => s.openSwarm);
   const openAmp = useCustomWorkspaceStore((s) => s.openAmp);
+  const openBifrost = useCustomWorkspaceStore((s) => s.openBifrost);
   const swarms = useCustomWorkspaceStore((s) => s.swarms);
   const swarmLaunchModalOpen = useCustomWorkspaceStore((s) => s.swarmLaunchModalOpen);
   const closeSwarmLaunchModal = useCustomWorkspaceStore((s) => s.closeSwarmLaunchModal);
@@ -116,6 +125,8 @@ export function CustomOuterShell() {
   const preZenSnapshotRef = useRef<PreZenSnapshot | null>(null);
 
   const viewsMenu = useAnchor();
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [mobileTelemetryOpen, setMobileTelemetryOpen] = useState(false);
   const appearanceMenu = useAnchor();
 
   const customMode = sidebarMode !== "stock";
@@ -243,6 +254,30 @@ export function CustomOuterShell() {
         else openGroupContextPicker(activeSurface.kind === "space" ? activeSurface.groupId : null);
         return;
       }
+      if (lower === "k" || code === "KeyK") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setPaletteOpen((open) => !open);
+        return;
+      }
+      if (lower === "j" || code === "KeyJ") {
+        const next = pendingApprovalThreads[0];
+        if (next) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (next.isDemo) {
+            setSelectedDemoThreadKey(next.key);
+            openHome();
+          } else {
+            closeSurface();
+            void router.navigate({
+              to: "/$environmentId/$threadId",
+              params: { environmentId: next.environmentId, threadId: next.id },
+            });
+          }
+        }
+        return;
+      }
       if (lower === "h" || code === "KeyH") {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -269,6 +304,13 @@ export function CustomOuterShell() {
         e.stopImmediatePropagation();
         if (activeSurface.kind === "amp") closeSurface();
         else openAmp();
+        return;
+      }
+      if (lower === "u" || code === "KeyU") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (activeSurface.kind === "bifrost") closeSurface();
+        else openBifrost();
         return;
       }
       if (
@@ -365,6 +407,7 @@ export function CustomOuterShell() {
     openProjects,
     openSwarm,
     openAmp,
+    openBifrost,
     closeSurface,
     openGroupContextPicker,
     closeGroupContextPicker,
@@ -427,7 +470,7 @@ export function CustomOuterShell() {
           Exit Zen (Alt+Z)
         </button>
       ) : (
-        <div className="summit-shell flex h-11 shrink-0 items-center justify-between gap-2 border-t border-border bg-sidebar px-2 text-xs text-muted-foreground select-none sm:h-8 sm:px-3 sm:text-2xs">
+        <div className="summit-shell flex min-h-11 shrink-0 items-center justify-between gap-2 border-t border-border bg-sidebar px-2 pb-[env(safe-area-inset-bottom,0px)] text-xs text-muted-foreground select-none sm:min-h-8 sm:h-8 sm:px-3 sm:pb-0 sm:text-2xs">
           <div
             onWheel={(e) => {
               if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
@@ -480,6 +523,16 @@ export function CustomOuterShell() {
               <ThreadTokenInspector />
               <span className="h-3 w-px bg-border" />
             </div>
+
+            {/* Mobile-only single icon trigger for all telemetry (TPS, TTFT, tokens, quotas, machines) */}
+            <MobileTelemetryButton
+              open={mobileTelemetryOpen}
+              onToggle={() => {
+                viewsMenu.close();
+                appearanceMenu.close();
+                setMobileTelemetryOpen((v) => !v);
+              }}
+            />
 
             <button
               type="button"
@@ -544,20 +597,21 @@ export function CustomOuterShell() {
                 type="button"
                 onClick={(event) => {
                   viewsMenu.close();
+                  setMobileTelemetryOpen(false);
                   appearanceMenu.toggle(event.currentTarget);
                 }}
                 aria-label="Appearance"
+                title="Display & theme"
                 aria-haspopup="dialog"
                 aria-expanded={appearanceMenu.anchor !== null}
                 className={cn(
-                  "inline-flex h-9 min-w-0 items-center gap-1.5 rounded-md px-2.5 font-medium transition-colors sm:hidden",
+                  "inline-flex size-9 shrink-0 items-center justify-center rounded-md font-medium transition-colors sm:hidden",
                   appearanceMenu.anchor
                     ? "bg-(--summit-soft) text-(--summit-accent)"
                     : "hover:bg-accent hover:text-foreground",
                 )}
               >
                 <SlidersHorizontalIcon className="size-4 shrink-0" />
-                <span>Display</span>
               </button>
             ) : null}
 
@@ -576,12 +630,223 @@ export function CustomOuterShell() {
         </div>
       )}
 
-      {viewsMenu.anchor && !zenMode ? (
-        <SummitViewsDirectory anchor={viewsMenu.anchor} onClose={viewsMenu.close} />
+      {(viewsMenu.anchor || paletteOpen) && !zenMode ? (
+        <SummitViewsDirectory
+          anchor={viewsMenu.anchor}
+          onClose={() => {
+            viewsMenu.close();
+            setPaletteOpen(false);
+          }}
+        />
       ) : null}
       {appearanceMenu.anchor && !zenMode ? (
         <SummitAppearanceMenu anchor={appearanceMenu.anchor} onClose={appearanceMenu.close} />
       ) : null}
+      {mobileTelemetryOpen && !zenMode ? (
+        <MobileTelemetrySheet
+          environments={environments}
+          activeEnvironmentIds={filters.environmentIds}
+          onToggleEnvironment={(envId) => toggleArrayFilter("environmentIds", envId)}
+          canPinTab={Boolean(routeThreadKey && !hasOpenTabs)}
+          onPinTab={() => {
+            if (routeThreadKey) openTab(routeThreadKey);
+            setMobileTelemetryOpen(false);
+          }}
+          onClose={() => setMobileTelemetryOpen(false)}
+        />
+      ) : null}
     </>
+  );
+}
+
+/** Single icon-only mobile bottom-bar trigger (zero label) with live quota severity dot. */
+function MobileTelemetryButton({
+  open,
+  onToggle,
+}: {
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}) {
+  const { bottleneck } = useSubscriptionQuotas({ autoRefreshWhenStale: false });
+  const dotColor =
+    bottleneck?.severity === "locked"
+      ? "bg-rose-500"
+      : bottleneck?.severity === "low" || bottleneck?.severity === "overPace"
+        ? "bg-amber-500"
+        : "bg-sky-400";
+
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label="Telemetry, TPS, quotas and machines"
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      title="Telemetry, TPS, quotas & machines"
+      data-mobile-telemetry-trigger=""
+      className={cn(
+        "relative inline-flex size-9 shrink-0 items-center justify-center rounded-md transition-colors sm:hidden",
+        open
+          ? "bg-(--summit-soft) text-(--summit-accent)"
+          : "text-foreground/85 hover:bg-accent hover:text-foreground",
+      )}
+    >
+      <GaugeIcon className="size-4.25" />
+      <span
+        aria-hidden="true"
+        className={cn("absolute top-1.5 right-1.5 size-1.75 rounded-full ring-2 ring-sidebar", dotColor)}
+      />
+    </button>
+  );
+}
+
+/** Unified mobile bottom sheet for everything desktop's footer tracks: TPS/TTFT/tokens, quotas, and machines. */
+function MobileTelemetrySheet({
+  environments,
+  activeEnvironmentIds,
+  onToggleEnvironment,
+  canPinTab,
+  onPinTab,
+  onClose,
+}: {
+  readonly environments: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly device: string;
+    readonly connected: boolean;
+  }>;
+  readonly activeEnvironmentIds: readonly string[];
+  readonly onToggleEnvironment: (id: string) => void;
+  readonly canPinTab: boolean;
+  readonly onPinTab: () => void;
+  readonly onClose: () => void;
+}) {
+  const { providers, showUsed, refreshing, refreshNow, hasConnectedEnvs } = useSubscriptionQuotas({
+    autoRefreshWhenStale: true,
+  });
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return createPortal(
+    <div className="summit-shell fixed inset-0 z-[195] flex items-end justify-center sm:hidden">
+      <button
+        type="button"
+        aria-label="Close telemetry sheet"
+        tabIndex={-1}
+        onClick={onClose}
+        className="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Telemetry, quotas and machines"
+        data-mobile-telemetry-sheet=""
+        className="relative z-1 flex max-h-[84dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-border bg-popover text-popover-foreground shadow-2xl pb-[max(12px,env(safe-area-inset-bottom,0px))]"
+      >
+        <div className="flex shrink-0 flex-col items-center pt-2 pb-1">
+          <span aria-hidden="true" className="h-1 w-9 rounded-full bg-border" />
+        </div>
+        <div className="flex shrink-0 items-center justify-between border-b border-border px-4 pb-2.5">
+          <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
+            <GaugeIcon className="size-4 text-sky-400" />
+            Telemetry &amp; Status
+          </span>
+          <div className="flex items-center gap-1">
+            {hasConnectedEnvs ? (
+              <button
+                type="button"
+                aria-label="Refresh quotas"
+                onClick={() => void refreshNow()}
+                disabled={refreshing}
+                className="flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+              >
+                <RefreshCwIcon className={cn("size-3.75", refreshing && "animate-spin")} />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              aria-label="Close telemetry"
+              onClick={onClose}
+              className="flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              <XIcon className="size-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-3">
+          {/* 1. Thread Tokens, Cache, TTFT, Duration & per-turn TPS */}
+          <ThreadTokenInspector embedded />
+
+          {/* 2. Live Subscription Quotas */}
+          <section className="space-y-1.5 border-t border-border pt-3">
+            <div className="flex items-center justify-between text-2xs font-semibold tracking-[0.04em] text-muted-foreground uppercase">
+              <span>Subscription Quotas</span>
+              <span>{providers.length}</span>
+            </div>
+            <CompactSubscriptionQuotas
+              providers={providers}
+              showUsed={showUsed}
+              maxHeightClass="max-h-none"
+            />
+          </section>
+
+          {/* 3. Connected Machines + Pin Tab */}
+          {environments.length > 0 || canPinTab ? (
+            <section className="space-y-2 border-t border-border pt-3">
+              <div className="text-2xs font-semibold tracking-[0.04em] text-muted-foreground uppercase">
+                Machines &amp; Actions
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {environments.map((env) => {
+                  const active = activeEnvironmentIds.includes(env.id);
+                  return (
+                    <button
+                      key={env.id}
+                      type="button"
+                      onClick={() => onToggleEnvironment(env.id)}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors",
+                        active
+                          ? "border-(--summit-accent)/50 bg-(--summit-soft) text-(--summit-accent)"
+                          : "border-border bg-background/60 text-foreground hover:bg-accent",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "size-2 rounded-full",
+                          env.connected ? "bg-emerald-500" : "bg-muted-foreground/40",
+                        )}
+                      />
+                      <span>{env.label}</span>
+                    </button>
+                  );
+                })}
+                {canPinTab ? (
+                  <button
+                    type="button"
+                    onClick={onPinTab}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background/60 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-accent"
+                  >
+                    <PinIcon className="size-3.5" />
+                    Pin thread tab
+                  </button>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
